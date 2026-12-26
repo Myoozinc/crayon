@@ -43,10 +43,50 @@ function parseJsonSafe(raw: string): any {
   return JSON.parse(slice);
 }
 
+function extractTag(src: string, tag: string): string {
+  const m = src.match(new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+  return m ? m[1].trim() : '';
+}
+
+function parseTaggedFullBookClient(raw: string): any {
+  const cleaned = stripFences(raw);
+  const title = extractTag(cleaned, 'TITLE');
+  const subtitle = extractTag(cleaned, 'SUBTITLE');
+  const synopsis = extractTag(cleaned, 'SYNOPSIS');
+  const dedication = extractTag(cleaned, 'DEDICATION');
+  const coverPrompt = extractTag(cleaned, 'COVER_PROMPT');
+
+  const chapters: Array<{ title: string; subtitle: string; summary: string; imagePrompt: string; html: string }> = [];
+  const chRegex = /<CHAPTER>([\s\S]*?)<\/CHAPTER>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = chRegex.exec(cleaned)) !== null) {
+    const block = match[1];
+    let chHtml = extractTag(block, 'CH_HTML');
+    if (chHtml && !chHtml.startsWith('<')) {
+      chHtml = chHtml
+        .split(/\n{2,}/)
+        .map((p) => `<p>${p.trim()}</p>`)
+        .join('');
+    }
+    chapters.push({
+      title: extractTag(block, 'CH_TITLE') || `Capítulo ${chapters.length + 1}`,
+      subtitle: extractTag(block, 'CH_SUBTITLE'),
+      summary: extractTag(block, 'CH_SUMMARY'),
+      imagePrompt: extractTag(block, 'CH_IMAGE_PROMPT'),
+      html: chHtml || '<p></p>',
+    });
+  }
+  if (chapters.length > 0) {
+    return { title, subtitle, synopsis, dedication, coverPrompt, chapters };
+  }
+  return parseJsonSafe(cleaned);
+}
+
 async function callPollinationsFromBrowser(
   system: string,
   user: string,
-  jsonMode: boolean
+  jsonMode: boolean,
+  taggedBook = false
 ): Promise<{ provider: string; result?: string; data?: any }> {
   let lastStatus = 0;
 
@@ -68,6 +108,9 @@ async function callPollinationsFromBrowser(
       const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       const raw = json.choices?.[0]?.message?.content?.trim();
       if (raw) {
+        if (taggedBook) {
+          return { provider: 'pollinations-browser', data: parseTaggedFullBookClient(raw) };
+        }
         if (jsonMode) {
           return { provider: 'pollinations-browser', data: parseJsonSafe(raw) };
         }
@@ -113,7 +156,8 @@ export async function runAiTask(params: AiEditParams): Promise<{ provider: strin
     return callPollinationsFromBrowser(
       String(data.promptPayload.system || ''),
       String(data.promptPayload.user || ''),
-      Boolean(data.promptPayload.jsonMode)
+      Boolean(data.promptPayload.jsonMode),
+      Boolean(data.promptPayload.taggedBook)
     );
   }
 

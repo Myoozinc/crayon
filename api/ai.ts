@@ -56,12 +56,28 @@ Responde EXCLUSIVAMENTE con JSON válido:
   if (body.task === 'generate_full_book') {
     const chCount = Math.min(8, Math.max(3, Number(body.chapterCount) || 4));
     return {
-      jsonMode: true,
+      jsonMode: false,
       system: `Eres director y escritor literario senior de Editorial MYOOZ InC. A partir del material original del autor y sus elecciones creativas, crea un libro completo, coherente y publicable en ${langName}.
-Responde EXCLUSIVAMENTE con JSON válido (sin markdown ni texto fuera del JSON):
-{"title":"Título editorial atractivo","subtitle":"Subtítulo evocador","synopsis":"Sinopsis de contraportada Amazon KDP de 85 a 125 palabras","dedication":"Dedicatoria breve","coverPrompt":"Vivid concise English art direction prompt for the book cover with ZERO text, ZERO letters, ZERO watermarks","chapters":[{"title":"Capítulo I · ...","subtitle":"Subtítulo breve","summary":"Resumen de 1 línea","imagePrompt":"Concise English illustration prompt for a key scene in this chapter, ZERO text, ZERO watermarks","html":"<p>Primer párrafo bien desarrollado...</p><p>Segundo párrafo...</p><blockquote>«Cita memorable...»</blockquote><p>Tercer párrafo...</p>"}]}
+Responde EXCLUSIVAMENTE usando estas etiquetas exactas (sin markdown, sin explicaciones fuera de las etiquetas):
+<TITLE>Título editorial atractivo</TITLE>
+<SUBTITLE>Subtítulo evocador</SUBTITLE>
+<SYNOPSIS>Sinopsis de contraportada Amazon KDP de 85 a 125 palabras</SYNOPSIS>
+<DEDICATION>Dedicatoria breve</DEDICATION>
+<COVER_PROMPT>Vivid concise English cover art prompt with ZERO text, ZERO letters, ZERO watermarks</COVER_PROMPT>
+<CHAPTER>
+<CH_TITLE>Capítulo I · Título</CH_TITLE>
+<CH_SUBTITLE>Subtítulo breve</CH_SUBTITLE>
+<CH_SUMMARY>Resumen de 1 línea</CH_SUMMARY>
+<CH_IMAGE_PROMPT>Concise English illustration prompt for a key scene, ZERO text, ZERO watermarks</CH_IMAGE_PROMPT>
+<CH_HTML>
+<p>Primer párrafo bien desarrollado...</p>
+<p>Segundo párrafo...</p>
+<blockquote>«Cita memorable...»</blockquote>
+<p>Tercer párrafo...</p>
+</CH_HTML>
+</CHAPTER>
 Reglas:
-- Crea exactamente ${chCount} capítulos ricos y bien escritos (mínimo 3 a 5 párrafos literarios sustanciosos por capítulo en HTML limpio usando solo <p>, <h2>, <blockquote>, <em>, <strong>).
+- Genera exactamente ${chCount} bloques <CHAPTER>...</CHAPTER>, cada uno con 3 a 5 párrafos literarios ricos dentro de <CH_HTML> usando solo <p>, <h2>, <blockquote>, <em>, <strong>.
 - Respeta fielmente los hechos, personajes e ideas del material original del autor.`,
       user: `Configuración del autor:
 - Tipo de historia / género: ${body.genre || 'novela'}
@@ -253,7 +269,80 @@ async function callPollinations(system: string, user: string): Promise<string> {
 }
 
 function stripCodeFences(raw: string): string {
-  return raw.replace(/^```(?:json|html)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  return raw.replace(/^```(?:json|html|xml)?\s*/i, '').replace(/\s*```$/i, '').trim();
+}
+
+function extractTag(src: string, tag: string): string {
+  const m = src.match(new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+  return m ? m[1].trim() : '';
+}
+
+function parseTaggedFullBook(raw: string): any {
+  const cleaned = stripCodeFences(raw);
+  const title = extractTag(cleaned, 'TITLE');
+  const subtitle = extractTag(cleaned, 'SUBTITLE');
+  const synopsis = extractTag(cleaned, 'SYNOPSIS');
+  const dedication = extractTag(cleaned, 'DEDICATION');
+  const coverPrompt = extractTag(cleaned, 'COVER_PROMPT');
+
+  const chapters: Array<{ title: string; subtitle: string; summary: string; imagePrompt: string; html: string }> = [];
+  const chRegex = /<CHAPTER>([\s\S]*?)<\/CHAPTER>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = chRegex.exec(cleaned)) !== null) {
+    const block = match[1];
+    const chTitle = extractTag(block, 'CH_TITLE') || `Capítulo ${chapters.length + 1}`;
+    const chSub = extractTag(block, 'CH_SUBTITLE');
+    const chSum = extractTag(block, 'CH_SUMMARY');
+    const chImg = extractTag(block, 'CH_IMAGE_PROMPT');
+    let chHtml = extractTag(block, 'CH_HTML');
+    if (!chHtml) {
+      chHtml = block
+        .replace(/<CH_(?:TITLE|SUBTITLE|SUMMARY|IMAGE_PROMPT)>[\s\S]*?<\/CH_(?:TITLE|SUBTITLE|SUMMARY|IMAGE_PROMPT)>/gi, '')
+        .trim();
+    }
+    if (chHtml && !chHtml.startsWith('<')) {
+      chHtml = chHtml
+        .split(/\n{2,}/)
+        .map((p) => `<p>${p.trim()}</p>`)
+        .join('');
+    }
+    chapters.push({
+      title: chTitle,
+      subtitle: chSub,
+      summary: chSum,
+      imagePrompt: chImg,
+      html: chHtml || '<p></p>',
+    });
+  }
+
+  if (chapters.length > 0) {
+    return { title, subtitle, synopsis, dedication, coverPrompt, chapters };
+  }
+
+  // Fallback if model still returned JSON
+  const jsonStart = cleaned.indexOf('{');
+  const jsonEnd = cleaned.lastIndexOf('}');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    return JSON.parse(cleaned.slice(jsonStart, jsonEnd + 1));
+  }
+
+  // Last-resort graceful single-chapter wrap so it NEVER throws a parse error!
+  return {
+    title: title || 'Libro generado',
+    subtitle,
+    synopsis,
+    dedication,
+    coverPrompt,
+    chapters: [
+      {
+        title: 'Capítulo I',
+        subtitle: '',
+        summary: '',
+        imagePrompt: coverPrompt,
+        html: cleaned.startsWith('<') ? cleaned : `<p>${cleaned.replace(/\n{2,}/g, '</p><p>')}</p>`,
+      },
+    ],
+  };
 }
 
 export default async function handler(req: any, res: any) {
@@ -312,9 +401,20 @@ export default async function handler(req: any, res: any) {
     if (!raw) {
       res.status(200).json({
         useBrowserFallback: true,
-        promptPayload: { system, user, jsonMode: Boolean(jsonMode) },
+        promptPayload: {
+          system,
+          user,
+          jsonMode: Boolean(jsonMode),
+          taggedBook: body.task === 'generate_full_book',
+        },
         details: errors,
       });
+      return;
+    }
+
+    if (body.task === 'generate_full_book') {
+      const parsed = parseTaggedFullBook(raw);
+      res.status(200).json({ provider, data: parsed });
       return;
     }
 
