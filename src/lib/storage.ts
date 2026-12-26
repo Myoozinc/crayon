@@ -25,7 +25,7 @@ export function createStarterProject(): BookProject {
         title: 'Capítulo I · El primer trazo',
         subtitle: 'Donde la idea toma forma',
         startOnRightPage: true,
-        html: `<p>Toda historia memorable comienza como un murmullo: una grabación breve al final del día, una conversación que no quisiste olvidar o un cuaderno lleno de apuntes sueltos.</p><p>En <strong>Crayon</strong> puedes grabar tu voz en directo o subir un audio largo, convertirlo en capítulos estructurados y pulir cada párrafo con herramientas editoriales diseñadas para respetar tu estilo.</p><blockquote>«Escribir un libro no consiste en esperar la perfección, sino en darle a tu voz el espacio y el cuidado que merece.»</blockquote><p>Cuando quieras ver cómo respiran tus palabras en papel real, cambia a <em>Vista Libro KDP</em> en la barra superior o genera una ilustración a medida desde el panel derecho.</p>`,
+        html: `<p>Toda historia memorable comienza como un murmullo: una grabación breve al final del día, una conversación que no quisiste olvidar o un cuaderno lleno de apuntes sueltos.</p><p>En <strong>Crayon</strong> puedes grabar tu voz en directo o subir un audio largo, convertirlo en capítulos estructurados y pulir cada párrafo con herramientas editoriales diseñadas para respetar tu estilo.</p><blockquote>«Escribir un libro no consiste en esperar la perfección, sino en darle a tu voz el espacio y el cuidado que merece.»</blockquote><p>Cuando quieras ver cómo respiran tus palabras en papel real, cambia a <em>Libro</em> en la barra superior o abre el <em>Asistente</em> en la barra inferior.</p>`,
       },
       {
         id: 'ch-2',

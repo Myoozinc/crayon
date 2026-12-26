@@ -1,13 +1,5 @@
 import React, { useRef, useState } from 'react';
-import {
-  FileAudio,
-  Loader2,
-  Mic,
-  Sparkles,
-  Square,
-  Upload,
-  Wand2,
-} from 'lucide-react';
+import { ArrowRight, Loader2, Mic, Square, Upload } from 'lucide-react';
 import type { BookChapter, BookProject, LiteraryStyleId, UserAiKeys } from '../types/book';
 import { LITERARY_STYLES } from '../lib/kdpSpecs';
 import { runAiTask, transcribeAudioFile } from '../lib/aiClient';
@@ -36,6 +28,7 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
   const [transcript, setTranscript] = useState('');
   const [style, setStyle] = useState<LiteraryStyleId>(project.literaryStyle);
   const [instruction, setInstruction] = useState('');
+  const [showExtra, setShowExtra] = useState(false);
   const [replaceAll, setReplaceAll] = useState(false);
 
   const [recording, setRecording] = useState(false);
@@ -64,10 +57,9 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' });
 
-        // If Web Speech already produced a solid live transcript, keep it; otherwise run Whisper/Gemini!
         if (liveDictationRef.current.trim().length > 20) {
-          setProviderBadge('Dictado en vivo (navegador)');
-          onNotify('Grabación transcrita al instante.');
+          setProviderBadge('Dictado directo');
+          onNotify('Grabación transcrita.');
           return;
         }
         await handleTranscribeBlob(blob, 'grabacion-crayon.webm');
@@ -79,7 +71,6 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
       setRecSeconds(0);
       timerRef.current = window.setInterval(() => setRecSeconds((s) => s + 1), 1000);
 
-      // Start live Web Speech API in parallel for instant zero-cost feedback when supported
       const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         const sr = new SpeechRecognition();
@@ -127,14 +118,14 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
   };
 
   const handleTranscribeBlob = async (blob: Blob, fileName: string) => {
-    setBusyMsg('Iniciando transcripción...');
+    setBusyMsg('Transcribiendo audio…');
     try {
       const res = await transcribeAudioFile(blob, fileName, project.language, userKeys, (msg) => setBusyMsg(msg));
       setTranscript((prev) => (prev.trim() ? `${prev.trim()}\n\n${res.text}` : res.text));
       setProviderBadge(res.provider);
-      onNotify(`Audio transcrito con ${res.provider}.`);
+      onNotify('Audio transcrito.');
     } catch (err: any) {
-      onNotify(err?.message || 'Error transcribiendo el audio.');
+      onNotify(err?.message || 'No se pudo transcribir el audio.');
     } finally {
       setBusyMsg('');
     }
@@ -149,16 +140,16 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
 
   const convertToBookChapters = async () => {
     if (transcript.trim().length < 20) {
-      onNotify('Graba, sube un audio o pega un borrador de al menos unas frases primero.');
+      onNotify('Graba, sube un audio o pega un texto antes de continuar.');
       return;
     }
-    setBusyMsg('Estructurando tu transcripción en capítulos editoriales...');
+    setBusyMsg('Convirtiendo en capítulos…');
     try {
       const res = await runAiTask({
         task: 'transcript_to_book',
         text: transcript,
         style: LITERARY_STYLES[style]?.promptHint,
-        instruction,
+        instruction: instruction || undefined,
         language: project.language,
         bookTitle: project.title,
         userKeys,
@@ -166,7 +157,7 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
 
       const data = res.data;
       if (!data || !Array.isArray(data.chapters) || data.chapters.length === 0) {
-        throw new Error('La IA no devolvió capítulos estructurados. Intenta de nuevo.');
+        throw new Error('No se pudieron estructurar capítulos. Inténtalo de nuevo.');
       }
 
       const newChapters: BookChapter[] = data.chapters.map((c: any, idx: number) => ({
@@ -184,9 +175,9 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
         chapters: newChapters,
         replaceAll,
       });
-      onNotify(`¡Listo! Se crearon ${newChapters.length} capítulos con ${res.provider}.`);
+      onNotify(`${newChapters.length} capítulos creados en tu manuscrito.`);
     } catch (err: any) {
-      onNotify(err?.message || 'No se pudo convertir la transcripción en capítulos.');
+      onNotify(err?.message || 'Error al estructurar capítulos.');
     } finally {
       setBusyMsg('');
     }
@@ -196,123 +187,122 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
   const ss = String(recSeconds % 60).padStart(2, '0');
 
   return (
-    <div className="editor-shell">
-      <div className="paper-card">
-        <div className="section-title">
-          <Mic size={19} color="var(--crayon-blue)" />
-          <span>Estudio Audio → Libro</span>
-        </div>
-        <p className="section-sub">
-          Habla tu historia o sube grabaciones de voz (MP3, WAV, M4A, WhatsApp OGG). Crayon las transcribe y las convierte en capítulos editables listos para Amazon KDP.
+    <div className="cr-canvas">
+      <div className="cr-page-intro">
+        <h1>De tu voz a capítulos</h1>
+        <p>
+          Graba directamente o sube una nota de voz. Crayon transcribe tus palabras y las convierte en capítulos editables.
         </p>
+      </div>
 
-        <div className="audio-grid">
-          <div className={`record-zone ${recording ? 'is-recording' : ''}`}>
-            {recording ? (
-              <>
-                <div className="wave-bars" aria-hidden="true">
-                  <span /><span /><span /><span /><span />
-                </div>
-                <strong style={{ fontSize: '1.15rem', fontVariantNumeric: 'tabular-nums' }}>
-                  Grabando · {mm}:{ss}
-                </strong>
-                <button type="button" className="btn btn-primary" onClick={stopRecording}>
-                  <Square size={15} /> Detener y transcribir
-                </button>
-              </>
-            ) : (
-              <>
-                <Mic size={28} color="var(--crayon-blue)" />
-                <strong>Dictar o grabar capítulo con voz</strong>
-                <p style={{ fontSize: '0.78rem', color: 'var(--ink-soft)' }}>
-                  Funciona gratis al instante en el navegador y usa Gemini / Whisper al detener.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-blue"
-                  onClick={startRecording}
-                  disabled={Boolean(busyMsg)}
-                >
-                  <Mic size={15} /> Empezar a grabar
-                </button>
-              </>
-            )}
-          </div>
-
-          <div className="record-zone">
-            <FileAudio size={28} color="var(--crayon-clay)" />
-            <strong>Subir audio existente</strong>
-            <p style={{ fontSize: '0.78rem', color: 'var(--ink-soft)' }}>
-              MP3, WAV, M4A, OGG o WebM. Si no hay clave en nube, corre Whisper gratis local en tu navegador.
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="audio/*"
-              hidden
-              onChange={onFileSelect}
-            />
-            <button
-              type="button"
-              className="btn"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={Boolean(busyMsg) || recording}
-            >
-              <Upload size={15} /> Elegir archivo de audio
-            </button>
-          </div>
+      {/* Focal Minimalist Recorder Card */}
+      <div className="cr-card cr-voice-stage">
+        <div className={`cr-mic-ring-wrap ${recording ? 'is-recording' : ''}`}>
+          <span className="cr-mic-ring" aria-hidden="true" />
+          <span className="cr-mic-ring" aria-hidden="true" />
+          <button
+            type="button"
+            className={`cr-mic-btn ${recording ? 'is-recording' : ''}`}
+            onClick={recording ? stopRecording : startRecording}
+            disabled={Boolean(busyMsg)}
+            aria-label={recording ? 'Detener grabación' : 'Comenzar grabación'}
+          >
+            {recording ? <Square size={24} fill="currentColor" /> : <Mic size={28} />}
+          </button>
         </div>
 
-        {busyMsg && (
-          <div
-            style={{
-              marginTop: '0.9rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '12px',
-              background: 'var(--crayon-blue-soft)',
-              border: '1.5px solid color-mix(in srgb, var(--crayon-blue) 35%, var(--line))',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem',
-              fontSize: '0.84rem',
-              fontWeight: 600,
-            }}
-          >
-            <Loader2 size={16} className="spin" color="var(--crayon-blue)" />
+        {recording ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+            <div className="cr-wave-minimal" aria-hidden="true">
+              <span /><span /><span /><span /><span />
+            </div>
+            <span style={{ fontSize: '0.9rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+              Grabando · {mm}:{ss}
+            </span>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.35rem' }}>
+            <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>Pulsa para hablar tu historia</span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--ink-3)' }}>
+              Transcripción instantánea en tu idioma ({project.language.toUpperCase()})
+            </span>
+          </div>
+        )}
+
+        {busyMsg ? (
+          <div className="cr-status-line">
+            <Loader2 size={14} className="spin" />
             <span>{busyMsg}</span>
           </div>
+        ) : (
+          !recording && (
+            <>
+              <input ref={fileInputRef} type="file" accept="audio/*" hidden onChange={onFileSelect} />
+              <button
+                type="button"
+                className="cr-voice-upload"
+                onClick={() => fileInputRef.current?.click()}
+                style={{ background: 'transparent' }}
+              >
+                <Upload size={14} /> o sube un archivo de audio (MP3, WAV, M4A, WhatsApp)
+              </button>
+            </>
+          )
         )}
       </div>
 
-      <div className="paper-card">
-        <div className="editor-header-row" style={{ marginBottom: '0.65rem' }}>
-          <div className="section-title" style={{ marginBottom: 0 }}>
-            <Wand2 size={18} color="var(--crayon-gold)" />
-            <span>Transcripción y conversión a libro</span>
-          </div>
+      {/* Clean Notebook Transcript Sheet */}
+      <div className="cr-card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+          <span className="cr-sheet-eyebrow">Texto transcrito</span>
           {providerBadge && (
-            <span className="kdp-stat-chip">Motor: <strong>{providerBadge}</strong></span>
+            <span style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>{providerBadge}</span>
           )}
         </div>
 
-        <div className="field" style={{ marginBottom: '0.85rem' }}>
-          <label htmlFor="transcriptBox">Texto transcrito (puedes editarlo o pegar cualquier borrador/nota)</label>
-          <textarea
-            id="transcriptBox"
-            className="textarea"
-            style={{ minHeight: '180px' }}
-            placeholder="Aquí aparecerá tu transcripción... También puedes pegar una entrevista, notas de voz o un borrador suelto."
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-          />
-        </div>
+        <textarea
+          aria-label="Texto transcrito"
+          className="cr-notebook-textarea"
+          placeholder="Aquí aparecerá tu transcripción en tiempo real. También puedes pegar notas, una entrevista o cualquier borrador…"
+          value={transcript}
+          onChange={(e) => setTranscript(e.target.value)}
+        />
 
-        <div className="field-grid" style={{ marginBottom: '0.95rem' }}>
-          <div className="field">
-            <label htmlFor="audioStyleSelect">Estilo literario del libro</label>
+        {showExtra && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', paddingTop: '0.75rem', borderTop: '1px solid var(--hairline)' }}>
+            <input
+              className="cr-input"
+              placeholder="Indicación opcional (ej.: divídelo en 3 capítulos con diálogos vivos)…"
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+            />
+            <label className="cr-quiet-toggle">
+              <input
+                type="checkbox"
+                checked={replaceAll}
+                onChange={(e) => setReplaceAll(e.target.checked)}
+              />
+              <span>Reemplazar los capítulos actuales en lugar de añadirlos al final</span>
+            </label>
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            flexWrap: 'wrap',
+            paddingTop: '0.85rem',
+            borderTop: '1px solid var(--hairline)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <select
-              id="audioStyleSelect"
-              className="select"
+              aria-label="Estilo literario"
+              className="cr-select"
+              style={{ width: 'auto', borderRadius: '999px', padding: '0.42rem 0.85rem', fontSize: '0.78rem' }}
               value={style}
               onChange={(e) => setStyle(e.target.value as LiteraryStyleId)}
             >
@@ -322,37 +312,24 @@ export const AudioStudio: React.FC<Props> = ({ project, userKeys, onApplyChapter
                 </option>
               ))}
             </select>
-          </div>
 
-          <div className="field">
-            <label htmlFor="audioInst">Indicación editorial opcional</label>
-            <input
-              id="audioInst"
-              className="input"
-              placeholder="Ej.: Divídelo en 3 capítulos con diálogos vivos..."
-              value={instruction}
-              onChange={(e) => setInstruction(e.target.value)}
-            />
+            <button
+              type="button"
+              className="cr-btn cr-btn-ghost cr-btn-sm"
+              onClick={() => setShowExtra((s) => !s)}
+            >
+              {showExtra ? 'Ocultar ajustes' : '+ Opciones'}
+            </button>
           </div>
-        </div>
-
-        <div className="editor-header-row">
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={replaceAll}
-              onChange={(e) => setReplaceAll(e.target.checked)}
-            />
-            <span>Reemplazar capítulos actuales (si está desmarcado, se añaden al libro)</span>
-          </label>
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="cr-btn cr-btn-crayon"
             onClick={convertToBookChapters}
             disabled={Boolean(busyMsg) || transcript.trim().length < 20}
           >
-            <Sparkles size={16} /> Convertir en capítulos de libro
+            <span>Convertir en capítulos</span>
+            <ArrowRight size={14} />
           </button>
         </div>
       </div>

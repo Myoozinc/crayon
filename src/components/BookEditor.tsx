@@ -1,23 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
+  ArrowRight,
   Bold,
-  BookOpen,
   Expand,
+  Feather,
   Heading2,
   ImagePlus,
   Italic,
   Loader2,
+  Mic,
   Minus,
-  Palette,
-  PenLine,
+  PenTool,
   Quote,
   RefreshCw,
-  Sparkles,
   Undo2,
+  X,
 } from 'lucide-react';
 import type { BookAsset, BookChapter, BookProject, LiteraryStyleId, UserAiKeys } from '../types/book';
 import { ART_STYLES, LITERARY_STYLES, TYPOGRAPHY_PRESETS, stripHtmlToText } from '../lib/kdpSpecs';
@@ -27,32 +28,39 @@ import { KdpBookPreview } from './KdpBookPreview';
 interface Props {
   project: BookProject;
   chapter: BookChapter;
+  chapterIndex: number;
+  viewMode: 'edit' | 'book';
   userKeys: UserAiKeys;
   onUpdateChapter: (patch: Partial<BookChapter>) => void;
   onAddAsset: (asset: BookAsset) => void;
+  onGoToVoice: () => void;
   onNotify: (msg: string) => void;
 }
 
 export const BookEditor: React.FC<Props> = ({
   project,
   chapter,
+  chapterIndex,
+  viewMode,
   userKeys,
   onUpdateChapter,
   onAddAsset,
+  onGoToVoice,
   onNotify,
 }) => {
-  const [viewMode, setViewMode] = useState<'write' | 'kdp'>('write');
+  const [assistOpen, setAssistOpen] = useState(false);
   const [aiStyle, setAiStyle] = useState<LiteraryStyleId>(project.literaryStyle);
   const [customPrompt, setCustomPrompt] = useState('');
   const [busyAction, setBusyAction] = useState('');
   const [lastBackupHtml, setLastBackupHtml] = useState<string | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
 
   const editor = useEditor({
     extensions: [
       StarterKit,
       ImageExtension.configure({ inline: false, allowBase64: true }),
       Placeholder.configure({
-        placeholder: 'Empieza a escribir tu capítulo aquí, o usa las herramientas IA de arriba...',
+        placeholder: 'Comienza a escribir aquí…',
       }),
     ],
     content: chapter.html,
@@ -61,13 +69,30 @@ export const BookEditor: React.FC<Props> = ({
     },
   });
 
-  // Sync editor when user switches chapters or external audio/AI updates chapter HTML
   useEffect(() => {
     if (!editor) return;
     if (editor.getHTML() !== chapter.html) {
       editor.commands.setContent(chapter.html, false);
     }
   }, [chapter.id, chapter.html, editor]);
+
+  useEffect(() => {
+    if (!assistOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setAssistOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAssistOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [assistOpen]);
 
   const handleAiEdit = async (
     task: 'improve_style' | 'extend_scene' | 'rewrite_style' | 'regenerate' | 'custom',
@@ -81,10 +106,11 @@ export const BookEditor: React.FC<Props> = ({
       : stripHtmlToText(chapter.html);
 
     if (!targetText.trim()) {
-      onNotify('Escribe algo en el capítulo antes de usar el editor IA.');
+      onNotify('Escribe primero unas líneas en este capítulo.');
       return;
     }
 
+    setAssistOpen(false);
     setBusyAction(label);
     setLastBackupHtml(editor.getHTML());
     try {
@@ -99,7 +125,7 @@ export const BookEditor: React.FC<Props> = ({
         userKeys,
       });
 
-      if (!res.result) throw new Error('Respuesta vacía del motor IA');
+      if (!res.result) throw new Error('Respuesta vacía');
 
       if (hasSelection) {
         editor.chain().focus().deleteSelection().insertContent(res.result).run();
@@ -107,9 +133,9 @@ export const BookEditor: React.FC<Props> = ({
         editor.commands.setContent(res.result, true);
       }
       if (task === 'custom') setCustomPrompt('');
-      onNotify(`${label} aplicado (${res.provider}). Puedes deshacer en 1 clic.`);
+      onNotify(`${label} aplicado. Puedes deshacer desde la barra inferior.`);
     } catch (err: any) {
-      onNotify(err?.message || 'Error al editar con IA.');
+      onNotify(err?.message || 'No se pudo completar la edición.');
     } finally {
       setBusyAction('');
     }
@@ -119,10 +145,11 @@ export const BookEditor: React.FC<Props> = ({
     if (!editor) return;
     const plain = stripHtmlToText(chapter.html);
     if (plain.length < 15) {
-      onNotify('Escribe al menos un párrafo para que Crayon ilustre la escena.');
+      onNotify('Escribe al menos un párrafo para ilustrar esta escena.');
       return;
     }
-    setBusyAction('Creando ilustración para el capítulo...');
+    setAssistOpen(false);
+    setBusyAction('Ilustrando escena…');
     try {
       const promptRes = await runAiTask({
         task: 'suggest_image_prompt',
@@ -145,7 +172,7 @@ export const BookEditor: React.FC<Props> = ({
 
       const asset: BookAsset = {
         id: `img-${Date.now()}`,
-        name: `Ilustración · ${chapter.title}`,
+        name: `Escena · ${chapter.title}`,
         dataUrl: imgRes.dataUrl,
         width: imgRes.width,
         height: imgRes.height,
@@ -154,12 +181,8 @@ export const BookEditor: React.FC<Props> = ({
         createdAt: Date.now(),
       };
       onAddAsset(asset);
-      editor
-        .chain()
-        .focus()
-        .setImage({ src: asset.dataUrl, alt: chapter.title })
-        .run();
-      onNotify(`Ilustración generada (${imgRes.provider}) e insertada en el capítulo.`);
+      editor.chain().focus().setImage({ src: asset.dataUrl, alt: chapter.title }).run();
+      onNotify('Ilustración añadida al capítulo.');
     } catch (err: any) {
       onNotify(err?.message || 'No se pudo generar la ilustración.');
     } finally {
@@ -186,7 +209,7 @@ export const BookEditor: React.FC<Props> = ({
         };
         onAddAsset(asset);
         editor.chain().focus().setImage({ src: dataUrl, alt: file.name.replace(/\.[^.]+$/, '') }).run();
-        onNotify('Imagen insertada en el capítulo y guardada en tu galería.');
+        onNotify('Imagen insertada en el capítulo.');
       };
       img.src = dataUrl;
     };
@@ -197,143 +220,164 @@ export const BookEditor: React.FC<Props> = ({
     if (!editor || !lastBackupHtml) return;
     editor.commands.setContent(lastBackupHtml, true);
     setLastBackupHtml(null);
-    onNotify('Se restauró la versión anterior del capítulo.');
+    onNotify('Se restauró la versión anterior.');
   };
 
-  const typoCss = TYPOGRAPHY_PRESETS[project.kdp.typography]?.fontFamilyCss || 'Georgia, serif';
+  const typoCss = TYPOGRAPHY_PRESETS[project.kdp.typography]?.fontFamilyCss || "'EB Garamond', Georgia, serif";
+
+  if (viewMode === 'book') {
+    return <KdpBookPreview project={project} activeChapterId={chapter.id} />;
+  }
 
   return (
-    <div className="editor-shell">
-      <div className="editor-header-row">
-        <div className="view-switch" role="tablist">
-          <button
-            type="button"
-            className={viewMode === 'write' ? 'is-active' : ''}
-            onClick={() => setViewMode('write')}
-          >
-            <PenLine size={14} /> Cuaderno editable
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'kdp' ? 'is-active' : ''}
-            onClick={() => setViewMode('kdp')}
-          >
-            <BookOpen size={14} /> Vista Libro KDP
-          </button>
+    <>
+      {/* Pure Archival Cotton Page — Zero Stacked Toolbars Above */}
+      <article className="cr-paper-sheet">
+        <div className="cr-sheet-eyebrow-row">
+          <span className="cr-sheet-eyebrow">Capítulo {String(chapterIndex + 1).padStart(2, '0')}</span>
+          <label className="cr-quiet-toggle" title="Inicia este capítulo siempre en página impar al exportar a Amazon KDP">
+            <input
+              type="checkbox"
+              checked={Boolean(chapter.startOnRightPage)}
+              onChange={(e) => onUpdateChapter({ startOnRightPage: e.target.checked })}
+            />
+            <span>Iniciar en página derecha</span>
+          </label>
         </div>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--ink-soft)', cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={Boolean(chapter.startOnRightPage)}
-            onChange={(e) => onUpdateChapter({ startOnRightPage: e.target.checked })}
-          />
-          <span>Iniciar capítulo en página derecha (impar)</span>
-        </label>
-      </div>
-
-      {/* AI Editorial Copilot Bar */}
-      <div className="ai-bar">
-        <span className="ai-bar-label">
-          <Sparkles size={14} /> Editor IA
-        </span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={Boolean(busyAction)}
-          onClick={() => handleAiEdit('improve_style', 'Corrección editorial')}
-        >
-          Pulir estilo
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={Boolean(busyAction)}
-          onClick={() => handleAiEdit('extend_scene', 'Extensión narrativa')}
-        >
-          <Expand size={13} /> Extender
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={Boolean(busyAction)}
-          onClick={() => handleAiEdit('regenerate', 'Regeneración')}
-        >
-          <RefreshCw size={13} /> Regenerar
-        </button>
-
-        <select
-          aria-label="Estilo literario"
-          className="select"
-          style={{ width: 'auto', padding: '0.32rem 0.58rem', fontSize: '0.75rem' }}
-          value={aiStyle}
-          onChange={(e) => setAiStyle(e.target.value as LiteraryStyleId)}
-        >
-          {Object.entries(LITERARY_STYLES).map(([id, s]) => (
-            <option key={id} value={id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={Boolean(busyAction)}
-          onClick={() => handleAiEdit('rewrite_style', `Estilo ${LITERARY_STYLES[aiStyle].label}`)}
-        >
-          <Palette size={13} /> Aplicar estilo
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-sm btn-berry"
-          disabled={Boolean(busyAction)}
-          onClick={handleIllustrateScene}
-        >
-          <ImagePlus size={13} /> Ilustrar escena
-        </button>
-
-        {lastBackupHtml && (
-          <button type="button" className="btn btn-sm btn-soft" onClick={restoreBackup}>
-            <Undo2 size={13} /> Deshacer IA
-          </button>
-        )}
-      </div>
-
-      {/* Custom instruction inline bar */}
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
         <input
-          className="input"
-          placeholder="Instrucción libre para el capítulo o el texto seleccionado (ej.: añade diálogo más cálido, resume el final...)"
-          value={customPrompt}
-          onChange={(e) => setCustomPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && customPrompt.trim() && !busyAction) {
-              handleAiEdit('custom', 'Edición personalizada');
-            }
-          }}
+          aria-label="Título del capítulo"
+          className="cr-chapter-title-input"
+          value={chapter.title}
+          onChange={(e) => onUpdateChapter({ title: e.target.value })}
+          placeholder="Título del capítulo"
         />
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={Boolean(busyAction) || !customPrompt.trim()}
-          onClick={() => handleAiEdit('custom', 'Edición personalizada')}
-        >
-          {busyAction ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
-          <span>{busyAction || 'Aplicar'}</span>
-        </button>
-      </div>
 
-      {viewMode === 'kdp' ? (
-        <KdpBookPreview project={project} activeChapterId={chapter.id} />
-      ) : (
-        <div className="notebook-sheet">
-          {editor && (
-            <div className="format-toolbar">
+        <input
+          aria-label="Subtítulo del capítulo"
+          className="cr-chapter-sub-input"
+          value={chapter.subtitle || ''}
+          onChange={(e) => onUpdateChapter({ subtitle: e.target.value })}
+          placeholder="Subtítulo o epígrafe opcional…"
+        />
+
+        <div className="cr-crayon-rule" aria-hidden="true" />
+
+        <div className="cr-editor-body" style={{ fontFamily: typoCss }}>
+          <EditorContent editor={editor} />
+        </div>
+      </article>
+
+      {/* Single Minimalist Floating Bottom Dock */}
+      <div className="cr-dock-anchor" ref={dockRef}>
+        {assistOpen && (
+          <div className="cr-assist-sheet" role="dialog" aria-label="Asistente editorial">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                Editar capítulo o texto seleccionado
+              </span>
               <button
                 type="button"
-                className={`fmt-btn ${editor.isActive('bold') ? 'is-active' : ''}`}
+                className="cr-tiny-btn"
+                onClick={() => setAssistOpen(false)}
+                aria-label="Cerrar asistente"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="cr-assist-input-row">
+              <input
+                autoFocus
+                placeholder="Pide un cambio libre (ej.: haz el diálogo más íntimo)…"
+                value={customPrompt}
+                onChange={(e) => setCustomPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && customPrompt.trim() && !busyAction) {
+                    handleAiEdit('custom', 'Cambio aplicado');
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="cr-btn cr-btn-crayon cr-btn-sm"
+                disabled={!customPrompt.trim() || Boolean(busyAction)}
+                onClick={() => handleAiEdit('custom', 'Cambio aplicado')}
+              >
+                <ArrowRight size={13} />
+              </button>
+            </div>
+
+            <div className="cr-assist-actions">
+              <button
+                type="button"
+                className="cr-chip-action"
+                disabled={Boolean(busyAction)}
+                onClick={() => handleAiEdit('improve_style', 'Pulido editorial')}
+              >
+                <Feather size={13} /> Pulir redacción
+              </button>
+              <button
+                type="button"
+                className="cr-chip-action"
+                disabled={Boolean(busyAction)}
+                onClick={() => handleAiEdit('extend_scene', 'Escena extendida')}
+              >
+                <Expand size={13} /> Extender escena
+              </button>
+              <button
+                type="button"
+                className="cr-chip-action"
+                disabled={Boolean(busyAction)}
+                onClick={() => handleAiEdit('regenerate', 'Capítulo regenerado')}
+              >
+                <RefreshCw size={13} /> Regenerar
+              </button>
+              <button
+                type="button"
+                className="cr-chip-action"
+                disabled={Boolean(busyAction)}
+                onClick={handleIllustrateScene}
+              >
+                <ImagePlus size={13} /> Ilustrar escena
+              </button>
+            </div>
+
+            <div className="cr-assist-tone-row">
+              <span style={{ fontSize: '0.74rem', color: 'var(--ink-2)', fontWeight: 500 }}>Cambiar tono</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <select
+                  aria-label="Tono literario"
+                  className="cr-select"
+                  style={{ width: 'auto', padding: '0.32rem 0.65rem', fontSize: '0.76rem', borderRadius: '999px' }}
+                  value={aiStyle}
+                  onChange={(e) => setAiStyle(e.target.value as LiteraryStyleId)}
+                >
+                  {Object.entries(LITERARY_STYLES).map(([id, s]) => (
+                    <option key={id} value={id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="cr-btn cr-btn-sm"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => handleAiEdit('rewrite_style', `Tono ${LITERARY_STYLES[aiStyle].label}`)}
+                >
+                  Aplicar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="cr-dock" role="toolbar" aria-label="Herramientas de escritura">
+          {editor && (
+            <>
+              <button
+                type="button"
+                className={`cr-dock-btn ${editor.isActive('bold') ? 'is-active' : ''}`}
                 onClick={() => editor.chain().focus().toggleBold().run()}
                 title="Negrita"
               >
@@ -341,7 +385,7 @@ export const BookEditor: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                className={`fmt-btn ${editor.isActive('italic') ? 'is-active' : ''}`}
+                className={`cr-dock-btn ${editor.isActive('italic') ? 'is-active' : ''}`}
                 onClick={() => editor.chain().focus().toggleItalic().run()}
                 title="Cursiva"
               >
@@ -349,55 +393,74 @@ export const BookEditor: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                className={`fmt-btn ${editor.isActive('heading', { level: 2 }) ? 'is-active' : ''}`}
+                className={`cr-dock-btn ${editor.isActive('heading', { level: 2 }) ? 'is-active' : ''}`}
                 onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                title="Subtítulo de sección"
+                title="Subtítulo"
               >
                 <Heading2 size={15} />
               </button>
               <button
                 type="button"
-                className={`fmt-btn ${editor.isActive('blockquote') ? 'is-active' : ''}`}
+                className={`cr-dock-btn ${editor.isActive('blockquote') ? 'is-active' : ''}`}
                 onClick={() => editor.chain().focus().toggleBlockquote().run()}
-                title="Cita destacada"
+                title="Cita"
               >
                 <Quote size={15} />
               </button>
               <button
                 type="button"
-                className="fmt-btn"
+                className="cr-dock-btn"
                 onClick={() => editor.chain().focus().setHorizontalRule().run()}
-                title="Separador de escena (* * *)"
+                title="Separador de escena"
               >
-                <Minus size={15} /> Escena
+                <Minus size={15} />
               </button>
-              <label className="fmt-btn" style={{ cursor: 'pointer' }} title="Insertar imagen desde tu dispositivo">
-                <ImagePlus size={15} /> Subir imagen
+              <label className="cr-dock-btn" style={{ cursor: 'pointer' }} title="Insertar imagen">
+                <ImagePlus size={15} />
                 <input type="file" accept="image/*" hidden onChange={handleUploadInlineImage} />
               </label>
-            </div>
+
+              <span className="cr-divider-v" aria-hidden="true" />
+            </>
           )}
 
-          <div className="chapter-meta-inputs">
-            <input
-              className="chapter-title-field"
-              value={chapter.title}
-              onChange={(e) => onUpdateChapter({ title: e.target.value })}
-              placeholder="Título del capítulo"
-            />
-            <input
-              className="chapter-sub-field"
-              value={chapter.subtitle || ''}
-              onChange={(e) => onUpdateChapter({ subtitle: e.target.value })}
-              placeholder="Subtítulo o epígrafe opcional..."
-            />
-          </div>
+          {busyAction ? (
+            <span className="cr-dock-assist is-open" style={{ cursor: 'default' }}>
+              <Loader2 size={14} className="spin" /> {busyAction}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={`cr-dock-assist ${assistOpen ? 'is-open' : ''}`}
+              onClick={() => setAssistOpen((o) => !o)}
+            >
+              <PenTool size={13} /> Asistente
+            </button>
+          )}
 
-          <div className="tiptap-wrap" style={{ fontFamily: typoCss }}>
-            <EditorContent editor={editor} />
-          </div>
+          {lastBackupHtml && !busyAction && (
+            <button
+              type="button"
+              className="cr-dock-btn"
+              onClick={restoreBackup}
+              title="Deshacer último cambio editorial"
+            >
+              <Undo2 size={14} />
+            </button>
+          )}
+
+          <span className="cr-divider-v" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="cr-dock-btn"
+            onClick={onGoToVoice}
+            title="Dictar o subir audio"
+          >
+            <Mic size={15} />
+          </button>
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 };

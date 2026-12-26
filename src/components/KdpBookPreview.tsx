@@ -32,7 +32,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
     const maxWeight = Math.round(1350 * ((specs.trim.widthIn * specs.trim.heightIn) / (6 * 9)));
 
     let curBlocks: BookBlock[] = [];
-    let curWeight = 320; // Chapter opener header space
+    let curWeight = 320;
     let isOpener = true;
     let pNum = 1;
 
@@ -99,7 +99,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
     const padRight = side === 'recto' ? `${padOutPct.toFixed(1)}%` : `${padInPct.toFixed(1)}%`;
     return (
       <div
-        className={`kdp-page ${side}`}
+        className={`cr-kdp-page ${side}`}
         style={{
           aspectRatio: `${specs.trim.widthIn} / ${specs.trim.heightIn}`,
           backgroundColor: paper.color,
@@ -110,9 +110,9 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
         }}
       >
         {project.kdp.runningHeaders && !pg.isChapterOpener && (
-          <div className="kdp-running-header">{pg.header}</div>
+          <div className="cr-kdp-header-run">{pg.header}</div>
         )}
-        <div className="kdp-page-body">
+        <div className="cr-kdp-body">
           {pg.isChapterOpener && (
             <div style={{ textAlign: 'center', margin: '10% 0 8%' }}>
               <h3 style={{ fontSize: '1.35em', fontWeight: 700 }}>{pg.chapterTitle}</h3>
@@ -121,7 +121,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
                   {pg.chapterSubtitle}
                 </p>
               )}
-              <div style={{ width: '48px', height: '1px', background: '#c9bfb3', margin: '0.65rem auto 0' }} />
+              <div style={{ width: '40px', height: '1px', background: '#c9bfb3', margin: '0.65rem auto 0' }} />
             </div>
           )}
 
@@ -134,7 +134,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
                 <blockquote
                   key={i}
                   style={{
-                    borderLeft: '2px solid #A96852',
+                    borderLeft: '2px solid #b8543b',
                     paddingLeft: '0.7em',
                     margin: '0.65em 0.6em',
                     fontStyle: 'italic',
@@ -146,7 +146,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
               );
             }
             if (blk.type === 'divider') {
-              return <div key={i} style={{ textAlign: 'center', margin: '0.7em 0', color: '#8a7e72' }}>* * *</div>;
+              return <div key={i} style={{ textAlign: 'center', margin: '0.7em 0', color: '#8a7e72' }}>· · ·</div>;
             }
             if (blk.type === 'image') {
               return <img key={i} src={blk.src} alt={blk.alt} />;
@@ -163,7 +163,7 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
                         lineHeight: 0.84,
                         paddingRight: '0.12em',
                         fontWeight: 700,
-                        color: '#A96852',
+                        color: '#b8543b',
                       }}
                     >
                       {blk.text[0]}
@@ -177,41 +177,43 @@ export const KdpBookPreview: React.FC<Props> = ({ project, activeChapterId }) =>
             );
           })}
         </div>
-        {project.kdp.pageNumbers && <div className="kdp-page-num">{pg.pageNumber}</div>}
+        {project.kdp.pageNumbers && <div className="cr-kdp-num">{pg.pageNumber}</div>}
       </div>
     );
   };
 
   return (
-    <div className="kdp-spread-stage">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: '820px', flexWrap: 'wrap', gap: '0.5rem' }}>
-        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-soft)' }}>
-          Vista impresa real · {specs.trim.label} · Gutter {specs.insideMarginIn.toFixed(3)}"
+    <div className="cr-spread-wrap">
+      <div className="cr-spread-header">
+        <span className="cr-spec-caption">
+          Vista impresa · {specs.trim.label} · Margen interior {specs.insideMarginIn.toFixed(3)}"
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           <button
             type="button"
-            className="btn btn-sm"
+            className="cr-icon-btn"
             disabled={safeSpread <= 0}
             onClick={() => setSpreadIdx((s) => Math.max(0, s - 1))}
+            aria-label="Pliego anterior"
           >
-            <ChevronLeft size={14} /> Anterior
+            <ChevronLeft size={16} />
           </button>
-          <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+          <span style={{ fontSize: '0.76rem', color: 'var(--ink-2)', fontWeight: 500 }}>
             Pliego {safeSpread + 1} / {maxSpread + 1}
           </span>
           <button
             type="button"
-            className="btn btn-sm"
+            className="cr-icon-btn"
             disabled={safeSpread >= maxSpread}
             onClick={() => setSpreadIdx((s) => Math.min(maxSpread, s + 1))}
+            aria-label="Siguiente pliego"
           >
-            Siguiente <ChevronRight size={14} />
+            <ChevronRight size={16} />
           </button>
         </div>
       </div>
 
-      <div className="kdp-spread">
+      <div className="cr-kdp-spread">
         {renderPage(leftPage, 'verso')}
         {renderPage(rightPage, 'recto')}
       </div>

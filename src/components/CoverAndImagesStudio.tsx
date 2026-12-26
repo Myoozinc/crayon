@@ -1,13 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  BookImage,
-  Image as ImageIcon,
-  Loader2,
-  PlusCircle,
-  Sparkles,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { Loader2, Plus, RotateCw, Trash2, Upload } from 'lucide-react';
 import type { BookAsset, BookProject, CoverConfig, UserAiKeys } from '../types/book';
 import { ART_STYLES, computeKdpSpecs, stripHtmlToText } from '../lib/kdpSpecs';
 import { generateBookImage, runAiTask } from '../lib/aiClient';
@@ -36,6 +28,10 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
   onNotify,
 }) => {
   const specs = useMemo(() => computeKdpSpecs(project), [project]);
+  const [previewMode, setPreviewMode] = useState<'3d' | 'wrap'>('3d');
+  const [flipped3d, setFlipped3d] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'cover' | 'art'>('cover');
+
   const [prompt, setPrompt] = useState('');
   const [artStyleId, setArtStyleId] = useState(ART_STYLES[0].id);
   const [ratio, setRatio] = useState<'portrait' | 'square' | 'landscape'>(
@@ -67,7 +63,7 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
       });
       const asset: BookAsset = {
         id: `img-${Date.now()}`,
-        name: prompt.trim().slice(0, 36) || `Arte · ${styleObj.label}`,
+        name: prompt.trim().slice(0, 34) || styleObj.label,
         dataUrl: res.dataUrl,
         width: res.width,
         height: res.height,
@@ -79,7 +75,7 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
       if (!project.cover.frontImageUrl) {
         onUpdateCover({ frontImageUrl: asset.dataUrl });
       }
-      onNotify(`Imagen generada con ${res.provider}.`);
+      onNotify('Ilustración creada.');
     } catch (err: any) {
       onNotify(err?.message || 'Error generando la imagen.');
     } finally {
@@ -106,7 +102,7 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
         };
         onAddAsset(asset);
         if (asCover) onUpdateCover({ frontImageUrl: dataUrl });
-        onNotify(asCover ? 'Portada cargada correctamente.' : 'Imagen añadida a la galería del libro.');
+        onNotify(asCover ? 'Portada actualizada.' : 'Imagen añadida a la galería.');
       };
       img.src = dataUrl;
     };
@@ -116,7 +112,7 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
   const handleGenerateSynopsis = async () => {
     const corpus = project.chapters.map((c) => `${c.title}\n${stripHtmlToText(c.html)}`).join('\n\n');
     if (corpus.trim().length < 30) {
-      onNotify('Escribe algo en tus capítulos para generar la sinopsis automáticamente.');
+      onNotify('Escribe algo en tus capítulos primero.');
       return;
     }
     setBusySynopsis(true);
@@ -130,397 +126,555 @@ export const CoverAndImagesStudio: React.FC<Props> = ({
       });
       if (res.result) {
         onUpdateProject({ synopsis: res.result.trim() });
-        onNotify(`Sinopsis generada con ${res.provider}.`);
+        onNotify('Sinopsis redactada.');
       }
     } catch (err: any) {
-      onNotify(err?.message || 'Error generando la sinopsis.');
+      onNotify(err?.message || 'No se pudo generar la sinopsis.');
     } finally {
       setBusySynopsis(false);
     }
   };
 
-  const spinePct = Math.max(4, Math.min(14, (specs.spineWidthIn / specs.coverTotalWidthIn) * 100));
+  const spinePct = Math.max(4, Math.min(13, (specs.spineWidthIn / specs.coverTotalWidthIn) * 100));
+
+  const frontBgStyle: React.CSSProperties = {
+    backgroundColor: project.cover.spineColor,
+    backgroundImage: project.cover.frontImageUrl
+      ? `url(${project.cover.frontImageUrl})`
+      : `linear-gradient(155deg, ${project.cover.spineColor}, ${project.cover.backBgColor})`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    color: project.cover.textColor,
+    textAlign: 'center',
+  };
 
   return (
-    <div className="editor-shell">
-      {/* Full-wrap Amazon KDP Cover Studio */}
-      <div className="paper-card">
-        <div className="editor-header-row" style={{ marginBottom: '0.75rem' }}>
-          <div>
-            <div className="section-title" style={{ marginBottom: '0.15rem' }}>
-              <BookImage size={19} color="var(--crayon-berry)" />
-              <span>Portada completa Amazon KDP (Contraportada + Lomo + Portada)</span>
-            </div>
-            <p className="section-sub" style={{ marginBottom: 0 }}>
-              Lienzo exacto de exportación: <strong>{specs.coverTotalWidthIn}" × {specs.coverTotalHeightIn}"</strong> ({specs.coverWidthPx300}×{specs.coverHeightPx300} px a 300 DPI) · Lomo: <strong>{specs.spineWidthIn.toFixed(3)}" ({specs.spineWidthMm} mm)</strong>
-            </p>
-          </div>
-          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-            <Upload size={14} /> Subir arte de portada
-            <input type="file" accept="image/*" hidden onChange={(e) => handleUploadFile(e, true)} />
-          </label>
-        </div>
+    <div className="cr-canvas cr-canvas-wide">
+      <div className="cr-page-intro">
+        <h1>Portada e ilustraciones</h1>
+        <p>
+          Diseña el libro completo con lomo calculado a 300 DPI o crea ilustraciones a medida para tus capítulos.
+        </p>
+      </div>
 
-        <div className="cover-studio-grid">
-          {/* Live Wrap Spread Preview */}
-          <div>
-            <div
-              className="wrap-preview"
-              style={{
-                aspectRatio: `${specs.coverTotalWidthIn} / ${specs.coverTotalHeightIn}`,
-                backgroundColor: project.cover.backBgColor,
-              }}
-            >
-              {/* Back Cover */}
-              <div
-                className="wrap-panel-back"
-                style={{ backgroundColor: project.cover.backBgColor, color: project.cover.textColor }}
+      <div className="cr-cover-layout">
+        {/* Left Studio Stage: 3D Paperback or Exact KDP Full Wrap */}
+        <div className="cr-cover-stage">
+          <div className="cr-cover-stage-bar">
+            <div className="cr-segmented">
+              <button
+                type="button"
+                className={previewMode === '3d' ? 'is-active' : ''}
+                onClick={() => setPreviewMode('3d')}
               >
-                <div>
-                  <div
-                    style={{
-                      fontFamily: "'Bricolage Grotesque', serif",
-                      fontWeight: 800,
-                      fontSize: 'clamp(0.75rem, 1.3vw, 1rem)',
-                      color: project.cover.accentColor,
-                      marginBottom: '0.45rem',
-                    }}
-                  >
-                    {project.title}
-                  </div>
-                  <p
-                    style={{
-                      fontFamily: "'Lora', Georgia, serif",
-                      fontSize: 'clamp(0.56rem, 0.9vw, 0.72rem)',
-                      lineHeight: 1.5,
-                      opacity: 0.92,
-                      display: '-webkit-box',
-                      WebkitLineClamp: 9,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {project.synopsis}
-                  </p>
+                Libro 3D
+              </button>
+              <button
+                type="button"
+                className={previewMode === 'wrap' ? 'is-active' : ''}
+                onClick={() => setPreviewMode('wrap')}
+              >
+                Pliego KDP
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+              <span className="cr-spec-caption">
+                {specs.coverTotalWidthIn}" × {specs.coverTotalHeightIn}" · Lomo {specs.spineWidthMm} mm
+              </span>
+              {previewMode === '3d' && (
+                <button
+                  type="button"
+                  className="cr-btn cr-btn-sm"
+                  onClick={() => setFlipped3d((f) => !f)}
+                >
+                  <RotateCw size={13} /> {flipped3d ? 'Ver portada' : 'Girar'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {previewMode === '3d' ? (
+            <div className="cr-3d-scene">
+              <div
+                className={`cr-book-3d ${flipped3d ? 'is-flipped' : ''}`}
+                onClick={() => setFlipped3d((f) => !f)}
+                title="Haz clic para girar el libro"
+              >
+                {/* Front Face */}
+                <div className="cr-book-face cr-book-front" style={frontBgStyle}>
+                  {!project.cover.rawFrontArtOnly && (
+                    <>
+                      {project.cover.frontImageUrl && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            background:
+                              'linear-gradient(180deg, rgba(14,10,8,0.58) 0%, rgba(14,10,8,0.06) 44%, rgba(14,10,8,0.68) 100%)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                      <div style={{ position: 'relative', zIndex: 1, marginTop: '10%' }}>
+                        <div
+                          style={{
+                            fontFamily: "'Bricolage Grotesque', serif",
+                            fontWeight: 700,
+                            fontSize: '1.35rem',
+                            lineHeight: 1.1,
+                            letterSpacing: '-0.02em',
+                          }}
+                        >
+                          {project.title}
+                        </div>
+                        {project.subtitle && (
+                          <div
+                            style={{
+                              fontSize: '0.74rem',
+                              color: project.cover.accentColor,
+                              marginTop: '0.45rem',
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {project.subtitle}
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          position: 'relative',
+                          zIndex: 1,
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          letterSpacing: '0.14em',
+                          textTransform: 'uppercase',
+                          opacity: 0.92,
+                        }}
+                      >
+                        {project.author}
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.56rem', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: project.cover.accentColor }}>
-                    {project.imprint || 'Editorial MYOOZ InC'}
-                  </span>
-                  {project.cover.showBarcodeZone && (
-                    <div className="barcode-box">
-                      Zona ISBN<br />2" × 1.2"
+                {/* Spine Face */}
+                <div
+                  className="cr-book-spine"
+                  style={{ backgroundColor: project.cover.spineColor, color: project.cover.textColor }}
+                >
+                  {project.cover.showSpineText && <span>{project.title}</span>}
+                </div>
+
+                {/* Page Block Edge */}
+                <div className="cr-book-pages-edge" />
+
+                {/* Back Face */}
+                <div
+                  className="cr-book-face cr-book-back"
+                  style={{ backgroundColor: project.cover.backBgColor, color: project.cover.textColor }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontFamily: "'Bricolage Grotesque', serif",
+                        fontWeight: 700,
+                        fontSize: '0.95rem',
+                        color: project.cover.accentColor,
+                        marginBottom: '0.6rem',
+                      }}
+                    >
+                      {project.title}
                     </div>
+                    <p
+                      style={{
+                        fontFamily: "'EB Garamond', Georgia, serif",
+                        fontSize: '0.82rem',
+                        lineHeight: 1.55,
+                        opacity: 0.9,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 10,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {project.synopsis}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.58rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: project.cover.accentColor }}>
+                      {project.imprint || 'Editorial MYOOZ InC'}
+                    </span>
+                    {project.cover.showBarcodeZone && <div className="cr-barcode-zone">ISBN</div>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '0.65rem' }}>
+              <div
+                className="cr-wrap-spread"
+                style={{
+                  aspectRatio: `${specs.coverTotalWidthIn} / ${specs.coverTotalHeightIn}`,
+                  backgroundColor: project.cover.backBgColor,
+                }}
+              >
+                <div
+                  className="cr-wrap-back"
+                  style={{ backgroundColor: project.cover.backBgColor, color: project.cover.textColor }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontFamily: "'Bricolage Grotesque', serif",
+                        fontWeight: 700,
+                        fontSize: 'clamp(0.7rem, 1.2vw, 0.95rem)',
+                        color: project.cover.accentColor,
+                        marginBottom: '0.4rem',
+                      }}
+                    >
+                      {project.title}
+                    </div>
+                    <p
+                      style={{
+                        fontFamily: "'EB Garamond', Georgia, serif",
+                        fontSize: 'clamp(0.56rem, 0.9vw, 0.72rem)',
+                        lineHeight: 1.48,
+                        opacity: 0.9,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 8,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {project.synopsis}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '0.4rem' }}>
+                    <span style={{ fontSize: '0.54rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: project.cover.accentColor }}>
+                      {project.imprint || 'Editorial MYOOZ InC'}
+                    </span>
+                    {project.cover.showBarcodeZone && <div className="cr-barcode-zone">ISBN</div>}
+                  </div>
+                </div>
+
+                <div
+                  className="cr-wrap-spine"
+                  style={{
+                    width: `${spinePct}%`,
+                    backgroundColor: project.cover.spineColor,
+                    color: project.cover.textColor,
+                  }}
+                >
+                  {project.cover.showSpineText && specs.canHaveSpineText && <span>{project.title}</span>}
+                </div>
+
+                <div className="cr-wrap-front" style={frontBgStyle}>
+                  {!project.cover.rawFrontArtOnly && (
+                    <>
+                      {project.cover.frontImageUrl && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            background:
+                              'linear-gradient(180deg, rgba(14,10,8,0.58) 0%, rgba(14,10,8,0.06) 44%, rgba(14,10,8,0.68) 100%)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                      <div style={{ position: 'relative', zIndex: 1, marginTop: '8%' }}>
+                        <div
+                          style={{
+                            fontFamily: "'Bricolage Grotesque', serif",
+                            fontWeight: 700,
+                            fontSize: 'clamp(0.88rem, 1.5vw, 1.28rem)',
+                            lineHeight: 1.08,
+                          }}
+                        >
+                          {project.title}
+                        </div>
+                        {project.subtitle && (
+                          <div style={{ fontSize: 'clamp(0.55rem, 0.85vw, 0.7rem)', color: project.cover.accentColor, marginTop: '0.3rem' }}>
+                            {project.subtitle}
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          position: 'relative',
+                          zIndex: 1,
+                          fontSize: 'clamp(0.56rem, 0.85vw, 0.72rem)',
+                          fontWeight: 600,
+                          letterSpacing: '0.12em',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {project.author}
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
-
-              {/* Spine */}
-              <div
-                className="wrap-panel-spine"
-                style={{
-                  width: `${spinePct}%`,
-                  backgroundColor: project.cover.spineColor,
-                  color: project.cover.textColor,
-                }}
-                title={`Lomo calculado: ${specs.spineWidthIn.toFixed(3)}" (${specs.spineWidthMm} mm)`}
-              >
-                {project.cover.showSpineText && specs.canHaveSpineText && (
-                  <span>{project.title}</span>
-                )}
-              </div>
-
-              {/* Front Cover */}
-              <div
-                className="wrap-panel-front"
-                style={{
-                  backgroundColor: project.cover.spineColor,
-                  backgroundImage: project.cover.frontImageUrl
-                    ? `url(${project.cover.frontImageUrl})`
-                    : `linear-gradient(145deg, ${project.cover.spineColor}, ${project.cover.backBgColor})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  color: project.cover.textColor,
-                  textAlign: 'center',
-                }}
-              >
-                {!project.cover.rawFrontArtOnly && (
-                  <>
-                    <div
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        background: project.cover.frontImageUrl
-                          ? 'linear-gradient(180deg, rgba(12,9,8,0.58) 0%, rgba(12,9,8,0.08) 42%, rgba(12,9,8,0.68) 100%)'
-                          : 'none',
-                        pointerEvents: 'none',
-                      }}
-                    />
-                    <div style={{ position: 'relative', zIndex: 1, marginTop: '8%' }}>
-                      <div
-                        style={{
-                          fontFamily: "'Bricolage Grotesque', serif",
-                          fontWeight: 800,
-                          fontSize: 'clamp(0.95rem, 1.8vw, 1.45rem)',
-                          lineHeight: 1.08,
-                        }}
-                      >
-                        {project.title}
-                      </div>
-                      {project.subtitle && (
-                        <div
-                          style={{
-                            fontSize: 'clamp(0.58rem, 0.9vw, 0.76rem)',
-                            color: project.cover.accentColor,
-                            marginTop: '0.35rem',
-                          }}
-                        >
-                          {project.subtitle}
-                        </div>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        position: 'relative',
-                        zIndex: 1,
-                        fontSize: 'clamp(0.62rem, 0.95vw, 0.78rem)',
-                        fontWeight: 700,
-                        letterSpacing: '0.12em',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {project.author}
-                    </div>
-                  </>
-                )}
-              </div>
+              <span className="cr-spec-caption" style={{ textAlign: 'center' }}>
+                Línea punteada: sangrado oficial Amazon KDP de 0.125" ({specs.coverWidthPx300}×{specs.coverHeightPx300} px).
+              </span>
             </div>
-            <p style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '0.5rem' }}>
-              La línea punteada indica el sangrado oficial de 0.125" exigido por Amazon KDP.
-            </p>
-          </div>
+          )}
+        </div>
 
-          {/* Cover Controls */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div className="field-grid">
-              <div className="field">
-                <label>Autor</label>
-                <input
-                  className="input"
-                  value={project.author}
-                  onChange={(e) => onUpdateProject({ author: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Sello editorial</label>
-                <input
-                  className="input"
-                  value={project.imprint}
-                  onChange={(e) => onUpdateProject({ imprint: e.target.value })}
-                />
-              </div>
+        {/* Right Clean Tabbed Inspector (Portada | Ilustraciones) */}
+        <div className="cr-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <div className="cr-segmented">
+              <button
+                type="button"
+                className={inspectorTab === 'cover' ? 'is-active' : ''}
+                onClick={() => setInspectorTab('cover')}
+              >
+                Diseño
+              </button>
+              <button
+                type="button"
+                className={inspectorTab === 'art' ? 'is-active' : ''}
+                onClick={() => setInspectorTab('art')}
+              >
+                Ilustraciones {project.assets.length > 0 ? `(${project.assets.length})` : ''}
+              </button>
             </div>
 
-            <div className="field">
-              <label>Subtítulo</label>
+            <label className="cr-btn cr-btn-sm" style={{ cursor: 'pointer' }}>
+              <Upload size={13} /> Subir arte
               <input
-                className="input"
-                value={project.subtitle}
-                onChange={(e) => onUpdateProject({ subtitle: e.target.value })}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => handleUploadFile(e, inspectorTab === 'cover')}
               />
-            </div>
-
-            <div className="field">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <label>Sinopsis de contraportada</label>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-soft"
-                  disabled={busySynopsis}
-                  onClick={handleGenerateSynopsis}
-                >
-                  {busySynopsis ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} Generar con IA
-                </button>
-              </div>
-              <textarea
-                className="textarea"
-                style={{ minHeight: '95px' }}
-                value={project.synopsis}
-                onChange={(e) => onUpdateProject({ synopsis: e.target.value })}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <label className="field" style={{ width: '82px' }}>
-                <span>Contraport.</span>
-                <input
-                  type="color"
-                  value={project.cover.backBgColor}
-                  onChange={(e) => onUpdateCover({ backBgColor: e.target.value })}
-                  style={{ width: '100%', height: '34px', borderRadius: '8px', border: '1px solid var(--line)', cursor: 'pointer' }}
-                />
-              </label>
-              <label className="field" style={{ width: '82px' }}>
-                <span>Lomo</span>
-                <input
-                  type="color"
-                  value={project.cover.spineColor}
-                  onChange={(e) => onUpdateCover({ spineColor: e.target.value })}
-                  style={{ width: '100%', height: '34px', borderRadius: '8px', border: '1px solid var(--line)', cursor: 'pointer' }}
-                />
-              </label>
-              <label className="field" style={{ width: '82px' }}>
-                <span>Texto</span>
-                <input
-                  type="color"
-                  value={project.cover.textColor}
-                  onChange={(e) => onUpdateCover({ textColor: e.target.value })}
-                  style={{ width: '100%', height: '34px', borderRadius: '8px', border: '1px solid var(--line)', cursor: 'pointer' }}
-                />
-              </label>
-              <label className="field" style={{ width: '82px' }}>
-                <span>Acento</span>
-                <input
-                  type="color"
-                  value={project.cover.accentColor}
-                  onChange={(e) => onUpdateCover({ accentColor: e.target.value })}
-                  style={{ width: '100%', height: '34px', borderRadius: '8px', border: '1px solid var(--line)', cursor: 'pointer' }}
-                />
-              </label>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.8rem' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={project.cover.rawFrontArtOnly}
-                  onChange={(e) => onUpdateCover({ rawFrontArtOnly: e.target.checked })}
-                />
-                <span>Mi imagen de portada ya incluye el título (no superponer texto)</span>
-              </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={project.cover.showBarcodeZone}
-                  onChange={(e) => onUpdateCover({ showBarcodeZone: e.target.checked })}
-                />
-                <span>Mostrar guía de zona de código de barras ISBN (solo vista previa)</span>
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* AI Image Generator + Book Gallery */}
-      <div className="paper-card">
-        <div className="editor-header-row" style={{ marginBottom: '0.75rem' }}>
-          <div>
-            <div className="section-title" style={{ marginBottom: '0.15rem' }}>
-              <ImageIcon size={19} color="var(--crayon-clay)" />
-              <span>Generador de ilustraciones editoriales (IA gratuita)</span>
-            </div>
-            <p className="section-sub" style={{ marginBottom: 0 }}>
-              Crea ilustraciones para tus capítulos o portada y aplícalas en 1 clic a <strong>{activeChapterTitle}</strong>.
-            </p>
-          </div>
-          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-            <Upload size={14} /> Subir imagen propia
-            <input type="file" accept="image/*" hidden onChange={(e) => handleUploadFile(e, false)} />
-          </label>
-        </div>
-
-        <div className="field-grid" style={{ marginBottom: '0.8rem' }}>
-          <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>Describe la escena o portada que deseas ilustrar</label>
-            <input
-              className="input"
-              placeholder="Ej.: Un pequeño zorro leyendo bajo una lámpara cálida en un bosque nevado..."
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !busyImg) handleGenerate();
-              }}
-            />
+            </label>
           </div>
 
-          <div className="field">
-            <label>Estilo artístico</label>
-            <select className="select" value={artStyleId} onChange={(e) => setArtStyleId(e.target.value)}>
-              {ART_STYLES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label>Proporción</label>
-            <select className="select" value={ratio} onChange={(e) => setRatio(e.target.value as any)}>
-              <option value="portrait">Vertical (Portada / 6×9)</option>
-              <option value="square">Cuadrada (Infantil 8.5×8.5)</option>
-              <option value="landscape">Horizontal (Escena interior)</option>
-            </select>
-          </div>
-
-          <div className="field" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-berry" disabled={busyImg} onClick={handleGenerate}>
-              {busyImg ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
-              <span>{busyImg ? 'Ilustrando...' : 'Generar ilustración'}</span>
-            </button>
-          </div>
-        </div>
-
-        {project.assets.length > 0 ? (
-          <div className="asset-grid">
-            {project.assets.map((asset) => (
-              <div className="asset-card" key={asset.id}>
-                <img src={asset.dataUrl} alt={asset.name} />
-                <div className="asset-card-actions">
-                  <span style={{ fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {asset.name}
-                  </span>
-                  <span style={{ fontSize: '0.67rem', color: 'var(--ink-muted)' }}>
-                    {asset.width}×{asset.height} px
-                  </span>
-                  <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      style={{ flex: 1 }}
-                      onClick={() => onInsertIntoChapter(asset)}
-                    >
-                      <PlusCircle size={12} /> Al capítulo
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        onUpdateCover({ frontImageUrl: asset.dataUrl });
-                        onNotify('Imagen asignada como portada del libro.');
-                      }}
-                    >
-                      Portada
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-soft"
-                      onClick={() => onDeleteAsset(asset.id)}
-                      title="Eliminar"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
+          {inspectorTab === 'cover' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div className="cr-field-grid">
+                <div className="cr-field">
+                  <label>Autor</label>
+                  <input
+                    className="cr-input"
+                    value={project.author}
+                    onChange={(e) => onUpdateProject({ author: e.target.value })}
+                  />
+                </div>
+                <div className="cr-field">
+                  <label>Sello</label>
+                  <input
+                    className="cr-input"
+                    value={project.imprint}
+                    onChange={(e) => onUpdateProject({ imprint: e.target.value })}
+                  />
                 </div>
               </div>
-            ))}
-          </div>
-        ) : (
-          <p style={{ fontSize: '0.82rem', color: 'var(--ink-muted)', padding: '0.6rem 0' }}>
-            Aún no hay imágenes en tu galería. Genera una ilustración arriba o sube tu propio arte.
-          </p>
-        )}
+
+              <div className="cr-field">
+                <label>Subtítulo</label>
+                <input
+                  className="cr-input"
+                  value={project.subtitle}
+                  onChange={(e) => onUpdateProject({ subtitle: e.target.value })}
+                />
+              </div>
+
+              <div className="cr-field">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <label>Sinopsis de contraportada</label>
+                  <button
+                    type="button"
+                    className="cr-btn cr-btn-ghost cr-btn-sm"
+                    disabled={busySynopsis}
+                    onClick={handleGenerateSynopsis}
+                    style={{ height: '24px', padding: '0 0.45rem', color: 'var(--crayon)' }}
+                  >
+                    {busySynopsis ? <Loader2 size={12} className="spin" /> : 'Redactar desde el libro'}
+                  </button>
+                </div>
+                <textarea
+                  className="cr-textarea"
+                  style={{ minHeight: '92px' }}
+                  value={project.synopsis}
+                  onChange={(e) => onUpdateProject({ synopsis: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <div className="cr-rail-book-label" style={{ marginBottom: '0.55rem' }}>Paleta del libro</div>
+                <div className="cr-swatch-row">
+                  <label className="cr-swatch-item">
+                    <span className="cr-swatch-dot" style={{ backgroundColor: project.cover.backBgColor }}>
+                      <input
+                        type="color"
+                        value={project.cover.backBgColor}
+                        onChange={(e) => onUpdateCover({ backBgColor: e.target.value })}
+                      />
+                    </span>
+                    <span>Fondo</span>
+                  </label>
+                  <label className="cr-swatch-item">
+                    <span className="cr-swatch-dot" style={{ backgroundColor: project.cover.spineColor }}>
+                      <input
+                        type="color"
+                        value={project.cover.spineColor}
+                        onChange={(e) => onUpdateCover({ spineColor: e.target.value })}
+                      />
+                    </span>
+                    <span>Lomo</span>
+                  </label>
+                  <label className="cr-swatch-item">
+                    <span className="cr-swatch-dot" style={{ backgroundColor: project.cover.textColor }}>
+                      <input
+                        type="color"
+                        value={project.cover.textColor}
+                        onChange={(e) => onUpdateCover({ textColor: e.target.value })}
+                      />
+                    </span>
+                    <span>Texto</span>
+                  </label>
+                  <label className="cr-swatch-item">
+                    <span className="cr-swatch-dot" style={{ backgroundColor: project.cover.accentColor }}>
+                      <input
+                        type="color"
+                        value={project.cover.accentColor}
+                        onChange={(e) => onUpdateCover({ accentColor: e.target.value })}
+                      />
+                    </span>
+                    <span>Acento</span>
+                  </label>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', paddingTop: '0.5rem', borderTop: '1px solid var(--hairline)' }}>
+                <label className="cr-quiet-toggle">
+                  <input
+                    type="checkbox"
+                    checked={project.cover.rawFrontArtOnly}
+                    onChange={(e) => onUpdateCover({ rawFrontArtOnly: e.target.checked })}
+                  />
+                  <span>Mi imagen ya trae título (no superponer texto)</span>
+                </label>
+                <label className="cr-quiet-toggle">
+                  <input
+                    type="checkbox"
+                    checked={project.cover.showBarcodeZone}
+                    onChange={(e) => onUpdateCover({ showBarcodeZone: e.target.checked })}
+                  />
+                  <span>Mostrar guía de código de barras ISBN</span>
+                </label>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div className="cr-field">
+                <label>Describe la ilustración</label>
+                <textarea
+                  className="cr-textarea"
+                  style={{ minHeight: '78px' }}
+                  placeholder="Ej.: Un pequeño zorro leyendo bajo una lámpara cálida en un bosque nevado…"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                />
+              </div>
+
+              <div className="cr-field">
+                <label>Estilo visual</label>
+                <div className="cr-style-pills">
+                  {ART_STYLES.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`cr-style-pill ${artStyleId === s.id ? 'is-active' : ''}`}
+                      onClick={() => setArtStyleId(s.id)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="Proporción"
+                  className="cr-select"
+                  style={{ width: 'auto', borderRadius: '999px', padding: '0.4rem 0.8rem', fontSize: '0.78rem' }}
+                  value={ratio}
+                  onChange={(e) => setRatio(e.target.value as any)}
+                >
+                  <option value="portrait">Vertical (Portada)</option>
+                  <option value="square">Cuadrada (Infantil)</option>
+                  <option value="landscape">Horizontal (Interior)</option>
+                </select>
+
+                <button
+                  type="button"
+                  className="cr-btn cr-btn-crayon"
+                  disabled={busyImg}
+                  onClick={handleGenerate}
+                >
+                  {busyImg ? <Loader2 size={14} className="spin" /> : null}
+                  <span>{busyImg ? 'Generando…' : 'Crear ilustración'}</span>
+                </button>
+              </div>
+
+              {project.assets.length > 0 ? (
+                <div className="cr-gallery-grid">
+                  {project.assets.map((asset) => (
+                    <div className="cr-gallery-card" key={asset.id}>
+                      <img src={asset.dataUrl} alt={asset.name} />
+                      <div className="cr-gallery-overlay">
+                        <span className="cr-gallery-name" title={asset.name}>
+                          {asset.name}
+                        </span>
+                        <div style={{ display: 'flex', gap: '0.3rem' }}>
+                          <button
+                            type="button"
+                            className="cr-btn cr-btn-sm"
+                            style={{ flex: 1, height: '27px', fontSize: '0.71rem', padding: '0 0.45rem' }}
+                            onClick={() => onInsertIntoChapter(asset)}
+                            title={`Insertar en ${activeChapterTitle}`}
+                          >
+                            <Plus size={11} /> Capítulo
+                          </button>
+                          <button
+                            type="button"
+                            className="cr-btn cr-btn-sm"
+                            style={{ height: '27px', fontSize: '0.71rem', padding: '0 0.5rem' }}
+                            onClick={() => {
+                              onUpdateCover({ frontImageUrl: asset.dataUrl });
+                              onNotify('Asignada como portada.');
+                            }}
+                          >
+                            Portada
+                          </button>
+                          <button
+                            type="button"
+                            className="cr-tiny-btn"
+                            style={{ width: '27px', height: '27px' }}
+                            onClick={() => onDeleteAsset(asset.id)}
+                            title="Eliminar"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ fontSize: '0.8rem', color: 'var(--ink-3)', paddingTop: '0.35rem' }}>
+                  Las ilustraciones que generes o subas aparecerán aquí para usarlas en la portada o dentro de «{activeChapterTitle}».
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
