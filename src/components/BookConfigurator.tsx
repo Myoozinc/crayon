@@ -172,13 +172,13 @@ export const BookConfigurator: React.FC<Props> = ({
     const styleDesc = LITERARY_STYLES[genreObj.style]?.promptHint || '';
 
     setBuilding(true);
-    setProgressPct(10);
-    setProgressStep('Diseñando arquitectura del libro y estructura de capítulos…');
+    setProgressPct(15);
+    setProgressStep('Escribiendo tu libro completo, capítulos y sinopsis editorial…');
 
     try {
-      // 1. Generate Book Blueprint
-      const bpRes = await runAiTask({
-        task: 'generate_book_blueprint',
+      // Single cohesive AI call for the entire manuscript (fast, coherent, zero rate-limit storms!)
+      const bookRes = await runAiTask({
+        task: 'generate_full_book',
         text: combinedSources,
         genre: genreObj.label,
         audience: brief.audience,
@@ -191,9 +191,9 @@ export const BookConfigurator: React.FC<Props> = ({
         userKeys,
       });
 
-      const bp = bpRes.data;
+      const bp = bookRes.data;
       if (!bp || !Array.isArray(bp.chapters) || bp.chapters.length === 0) {
-        throw new Error('No se pudo estructurar el plan del libro. Inténtalo nuevamente.');
+        throw new Error('No se pudo estructurar el libro. Intenta de nuevo.');
       }
 
       const finalTitle = String(bp.title || project.title || 'Libro sin título');
@@ -201,55 +201,30 @@ export const BookConfigurator: React.FC<Props> = ({
       const finalSynopsis = String(bp.synopsis || project.synopsis || '');
       const finalDedication = bp.dedication ? String(bp.dedication) : project.dedication;
 
-      const chapters: BookChapter[] = [];
-      const newAssets: BookAsset[] = [];
-      const totalChapters = bp.chapters.length;
-
-      // 2. Write each chapter faithfully from original source material
-      for (let i = 0; i < totalChapters; i++) {
-        const planCh = bp.chapters[i];
-        setProgressPct(18 + Math.round(((i + 1) / totalChapters) * 44));
-        setProgressStep(`Redactando capítulo ${i + 1} de ${totalChapters}: «${planCh.title}»…`);
-
-        const chRes = await runAiTask({
-          task: 'write_chapter_from_source',
-          text: combinedSources,
-          originalSource: combinedSources,
-          bookTitle: finalTitle,
-          chapterTitle: String(planCh.title || `Capítulo ${i + 1}`),
-          chapterSummary: String(planCh.summary || ''),
-          genre: genreObj.label,
-          audience: brief.audience,
-          targetPages: brief.targetPages,
-          chapterCount: totalChapters,
-          style: styleDesc,
-          instruction: brief.customNotes,
-          language: project.language,
-          userKeys,
-        });
-
-        let html = (chRes.result || '<p></p>').trim();
+      const chapters: BookChapter[] = bp.chapters.map((c: any, idx: number) => {
+        let html = String(c.html || '').trim();
+        if (!html) html = `<p>${String(c.summary || 'Capítulo en desarrollo.')}</p>`;
         if (!html.startsWith('<')) html = `<p>${html}</p>`;
-
-        chapters.push({
-          id: `ch-gen-${Date.now()}-${i}`,
-          title: String(planCh.title || `Capítulo ${i + 1}`),
-          subtitle: planCh.subtitle ? String(planCh.subtitle) : '',
-          summary: planCh.summary ? String(planCh.summary) : '',
+        return {
+          id: `ch-gen-${Date.now()}-${idx}`,
+          title: String(c.title || `Capítulo ${idx + 1}`),
+          subtitle: c.subtitle ? String(c.subtitle) : '',
+          summary: c.summary ? String(c.summary) : '',
           html,
-          startOnRightPage: i === 0,
-        });
-      }
+          startOnRightPage: idx === 0,
+        };
+      });
 
-      // 3. Generate adapted cover & chapter illustrations
+      const newAssets: BookAsset[] = [];
       let generatedCoverUrl: string | undefined;
       let anyAnonymousWatermark = false;
+      const hasPrivateImgKey = Boolean(userKeys.gemini || userKeys.hf || userKeys.pollinations);
 
       if (brief.illustrationLevel !== 'none') {
-        const isSquare = project.kdp.trimSize === '8.5x8.5';
-        // Cover illustration
-        setProgressPct(70);
+        const isSquare = project.kdp.trimSize === '8.5x8.5' || brief.genre === 'infantil';
+        setProgressPct(66);
         setProgressStep('Creando ilustración principal de portada…');
+
         try {
           const coverImg = await generateBookImage({
             prompt: String(bp.coverPrompt || `${finalTitle} atmospheric editorial book cover`),
@@ -273,15 +248,20 @@ export const BookConfigurator: React.FC<Props> = ({
             createdAt: Date.now(),
           });
         } catch {
-          // Continue cleanly even if cover image provider hiccups
+          // Non-blocking
         }
 
-        // Chapter illustrations (1-2 key chapters for balanced, up to all chapters for rich)
-        const maxChapterImages = brief.illustrationLevel === 'rich' ? Math.min(totalChapters, 4) : Math.min(totalChapters, 2);
+        const maxChapterImages =
+          brief.illustrationLevel === 'rich'
+            ? hasPrivateImgKey
+              ? Math.min(chapters.length, 4)
+              : Math.min(chapters.length, 2)
+            : 1;
+
         for (let i = 0; i < maxChapterImages; i++) {
           const planCh = bp.chapters[i];
           if (!planCh?.imagePrompt) continue;
-          setProgressPct(76 + Math.round(((i + 1) / maxChapterImages) * 20));
+          setProgressPct(75 + Math.round(((i + 1) / maxChapterImages) * 20));
           setProgressStep(`Ilustrando capítulo ${i + 1}…`);
           try {
             const chImg = await generateBookImage({
@@ -305,7 +285,6 @@ export const BookConfigurator: React.FC<Props> = ({
               createdAt: Date.now(),
             };
             newAssets.push(asset);
-            // Insert cleanly after the first paragraph of the chapter
             const firstPClose = chapters[i].html.indexOf('</p>');
             const imgHtml = `<img src="${asset.dataUrl}" alt="${chapters[i].title.replace(/"/g, '')}" />`;
             if (firstPClose > 0) {
@@ -345,7 +324,7 @@ export const BookConfigurator: React.FC<Props> = ({
 
       if (anyAnonymousWatermark) {
         onNotify(
-          'Libro creado. Tip: añade tu clave Gemini en ⋯ → Motores IA o haz clic en cualquier imagen para recortarla/regenerarla 100% sin marca.'
+          `Libro «${finalTitle}» listo. Haz clic en cualquier imagen para encuadrarla o conecta tu clave Gemini en ⋯ → Motores IA.`
         );
       } else {
         onNotify(`Libro «${finalTitle}» creado con ${chapters.length} capítulos listos para explorar y editar.`);
@@ -368,7 +347,6 @@ export const BookConfigurator: React.FC<Props> = ({
         </p>
       </div>
 
-      {/* Quiet Source Context Summary */}
       <div className="cr-context-strip">
         <span>
           {project.sources.length > 0
@@ -396,7 +374,6 @@ export const BookConfigurator: React.FC<Props> = ({
         </div>
       ) : (
         <>
-          {/* 1. Genre & Audience */}
           <div className="cr-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
             <div>
               <div className="cr-sheet-eyebrow" style={{ marginBottom: '0.65rem' }}>1 · Tipo de historia</div>
@@ -463,7 +440,6 @@ export const BookConfigurator: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 4. Visual Aesthetic Cards */}
           <div className="cr-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div>
               <div className="cr-sheet-eyebrow" style={{ marginBottom: '0.65rem' }}>4 · Estética del libro</div>
@@ -496,7 +472,6 @@ export const BookConfigurator: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* 5. Illustrations & Fine Personalization */}
             <div style={{ paddingTop: '1.1rem', borderTop: '1px solid var(--hairline)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div className="cr-sheet-eyebrow">5 · Ilustraciones y personalización</div>
 

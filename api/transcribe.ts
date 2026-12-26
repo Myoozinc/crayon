@@ -69,51 +69,63 @@ export default async function handler(req: any, res: any) {
           }
         }
       } catch {
-        // Fall through to Gemini or browser Whisper
+        // Fall through
       }
     }
 
     if (geminiKey) {
-      for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-          const r = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': geminiKey,
-            },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      text: `Transcribe verbatim the following audio in language "${lang}". Return ONLY the clean punctuated transcript with paragraph breaks.`,
-                    },
-                    {
-                      inlineData: {
-                        mimeType,
-                        data: body.audioBase64,
+      const isExpressKey = geminiKey.startsWith('AQ.');
+      const bases = isExpressKey
+        ? [
+            'https://aiplatform.googleapis.com/v1/publishers/google/models',
+            'https://generativelanguage.googleapis.com/v1beta/models',
+          ]
+        : [
+            'https://generativelanguage.googleapis.com/v1beta/models',
+            'https://aiplatform.googleapis.com/v1/publishers/google/models',
+          ];
+
+      for (const base of bases) {
+        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+          try {
+            const r = await fetch(`${base}/${model}:generateContent`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': geminiKey,
+              },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: `Transcribe verbatim the following audio in language "${lang}". Return ONLY the clean punctuated transcript with paragraph breaks.`,
                       },
-                    },
-                  ],
-                },
-              ],
-            }),
-          });
-          if (r.ok) {
-            const data = (await r.json()) as {
-              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-            };
-            const txt = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-            if (txt) {
-              res.status(200).json({ provider: `gemini-audio (${model})`, text: txt });
-              return;
+                      {
+                        inlineData: {
+                          mimeType,
+                          data: body.audioBase64,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              }),
+            });
+            if (r.ok) {
+              const data = (await r.json()) as {
+                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+              };
+              const txt = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+              if (txt) {
+                res.status(200).json({ provider: `gemini-audio (${model})`, text: txt });
+                return;
+              }
             }
+          } catch {
+            // Next base/model
           }
-        } catch {
-          // Try next model or fall through
         }
       }
     }

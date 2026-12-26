@@ -4,6 +4,7 @@ import { transcribeAudioInBrowser } from './browserWhisper';
 export interface AiEditParams {
   task:
     | 'analyze_sources'
+    | 'generate_full_book'
     | 'generate_book_blueprint'
     | 'write_chapter_from_source'
     | 'transcript_to_book'
@@ -30,17 +31,93 @@ export interface AiEditParams {
   userKeys: UserAiKeys;
 }
 
+function stripFences(raw: string): string {
+  return raw.replace(/^```(?:json|html)?\s*/i, '').replace(/\s*```$/i, '').trim();
+}
+
+function parseJsonSafe(raw: string): any {
+  const cleaned = stripFences(raw);
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  const slice = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+  return JSON.parse(slice);
+}
+
+async function callPollinationsFromBrowser(
+  system: string,
+  user: string,
+  jsonMode: boolean
+): Promise<{ provider: string; result?: string; data?: any }> {
+  let lastStatus = 0;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: attempt === 0 ? 'openai' : 'openai-fast',
+        temperature: 0.72,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    });
+
+    if (res.ok) {
+      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const raw = json.choices?.[0]?.message?.content?.trim();
+      if (raw) {
+        if (jsonMode) {
+          return { provider: 'pollinations-browser', data: parseJsonSafe(raw) };
+        }
+        return { provider: 'pollinations-browser', result: stripFences(raw) };
+      }
+    }
+
+    lastStatus = res.status;
+    if ((res.status === 402 || res.status === 429) && attempt === 0) {
+      const retryAfter = Number(res.headers.get('retry-after') || '0');
+      const waitMs = Math.min(6000, Math.max(2500, retryAfter * 1000));
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+    break;
+  }
+
+  if (lastStatus === 402 || lastStatus === 429) {
+    throw new Error(
+      'El motor gratuito alcanzó su pausa momentánea. Espera unos segundos o pega tu clave gratuita de Google AI Studio en ⋯ → Motores IA para generación ilimitada.'
+    );
+  }
+  throw new Error('No se pudo conectar con el motor de IA. Intenta de nuevo en unos segundos.');
+}
+
 export async function runAiTask(params: AiEditParams): Promise<{ provider: string; result?: string; data?: any }> {
   const res = await fetch('./api/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
+
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Error IA (${res.status}): ${errText.slice(0, 180)}`);
+    throw new Error(
+      'El servidor de IA tuvo una pausa temporal. Conecta tu clave gratuita de Google AI Studio en ⋯ → Motores IA o reintenta en unos segundos.'
+    );
   }
-  return res.json();
+
+  const data = await res.json();
+
+  // If Vercel's shared serverless IP hit Pollinations' free limit, automatically complete from user's own browser IP!
+  if (data?.useBrowserFallback && data?.promptPayload) {
+    return callPollinationsFromBrowser(
+      String(data.promptPayload.system || ''),
+      String(data.promptPayload.user || ''),
+      Boolean(data.promptPayload.jsonMode)
+    );
+  }
+
+  return data;
 }
 
 export async function generateBookImage(params: {
@@ -78,8 +155,12 @@ export async function generateBookImage(params: {
     }),
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Error generando imagen (${res.status}): ${errText.slice(0, 180)}`);
+    let msg = 'Los motores gratuitos de imagen están ocupados. Reintenta o añade tu clave Gemini en ⋯ → Motores IA.';
+    try {
+      const errJson = await res.json();
+      if (errJson?.error) msg = errJson.error;
+    } catch {}
+    throw new Error(msg);
   }
   return res.json();
 }
@@ -137,7 +218,6 @@ export async function transcribeAudioChunk(
   userKeys: UserAiKeys,
   onProgress?: (msg: string) => void
 ): Promise<{ provider: string; text: string }> {
-  // Keep serverless payload comfortably under Vercel's 4.5 MB body limit (~3.2 MB binary = ~4.2 MB base64)
   if (file.size <= 3.1 * 1024 * 1024) {
     try {
       const audioBase64 = await blobToBase64(file);

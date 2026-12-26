@@ -28,6 +28,7 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | nul
   return { mimeType: match[1], data: match[2] };
 }
 
+// Supports BOTH AIza... (generativelanguage) AND AQ.... (Vertex AI Express Mode) keys!
 async function generateWithGemini(
   apiKey: string,
   prompt: string,
@@ -36,60 +37,70 @@ async function generateWithGemini(
   sourceImageDataUrl?: string
 ): Promise<{ dataUrl: string; provider: string } | null> {
   const models = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
+  const isExpressKey = apiKey.startsWith('AQ.');
+  const bases = isExpressKey
+    ? [
+        'https://aiplatform.googleapis.com/v1/publishers/google/models',
+        'https://generativelanguage.googleapis.com/v1beta/models',
+      ]
+    : [
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        'https://aiplatform.googleapis.com/v1/publishers/google/models',
+      ];
+
   const aspectRatio = closestAspectRatio(width, height);
   const inline = sourceImageDataUrl ? parseDataUrl(sourceImageDataUrl) : null;
 
-  for (const model of models) {
-    try {
-      const parts: any[] = [];
-      if (inline) {
-        parts.push({ inlineData: { mimeType: inline.mimeType, data: inline.data } });
-        parts.push({
-          text: `Edit this book illustration cleanly according to the instruction below. Keep editorial print quality, natural framing, zero text overlays, zero logos, and zero watermarks.\nInstruction: ${prompt}`,
-        });
-      } else {
-        parts.push({
-          text: `${prompt}. Full-bleed editorial book illustration, print quality, clean corners, zero text, zero letters, zero signature, zero logo, zero watermark.`,
-        });
-      }
+  for (const base of bases) {
+    for (const model of models) {
+      try {
+        const parts: any[] = [];
+        if (inline) {
+          parts.push({ inlineData: { mimeType: inline.mimeType, data: inline.data } });
+          parts.push({
+            text: `Edit this book illustration cleanly according to the instruction below. Editorial print quality, clean corners, zero text overlays, zero logos, and zero watermarks.\nInstruction: ${prompt}`,
+          });
+        } else {
+          parts.push({
+            text: `${prompt}. Full-bleed editorial book illustration, print quality, clean corners, zero text, zero letters, zero signature, zero logo, zero watermark.`,
+          });
+        }
 
-      const body: any = {
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          responseModalities: ['IMAGE', 'TEXT'],
-          ...(model.includes('2.5') ? { imageConfig: { aspectRatio } } : {}),
-        },
-      };
+        const body: any = {
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            responseModalities: ['IMAGE', 'TEXT'],
+            ...(model.includes('2.5') ? { imageConfig: { aspectRatio } } : {}),
+          },
+        };
 
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
+        const r = await fetch(`${base}/${model}:generateContent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'x-goog-api-key': apiKey,
           },
           body: JSON.stringify(body),
-        }
-      );
-      if (!r.ok) continue;
-      const json = (await r.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
-          };
-        }>;
-      };
-      const imgPart = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        const mime = imgPart.inlineData.mimeType || 'image/png';
-        return {
-          provider: model,
-          dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+        });
+        if (!r.ok) continue;
+        const json = (await r.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
+            };
+          }>;
         };
+        const imgPart = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (imgPart?.inlineData?.data) {
+          const mime = imgPart.inlineData.mimeType || 'image/png';
+          return {
+            provider: model,
+            dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+          };
+        }
+      } catch {
+        // Try next base/model
       }
-    } catch {
-      // Try next Gemini image model
     }
   }
   return null;
@@ -117,6 +128,33 @@ async function searchOpenverseCc0(query: string) {
     }));
 }
 
+async function fetchCc0FallbackImage(prompt: string): Promise<{ dataUrl: string; provider: string } | null> {
+  try {
+    const keywords = prompt
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 3)
+      .slice(0, 4)
+      .join(' ');
+    const results = await searchOpenverseCc0(keywords || 'vintage editorial illustration nature');
+    for (const item of results.slice(0, 4)) {
+      const r = await fetch(item.url, { headers: { 'User-Agent': 'CrayonMYOOZ/1.0' } });
+      if (!r.ok) continue;
+      const ct = r.headers.get('content-type') || '';
+      if (!ct.startsWith('image/')) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 4000) continue;
+      return {
+        provider: `openverse-cc0 (${item.license})`,
+        dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -130,7 +168,6 @@ export default async function handler(req: any, res: any) {
   try {
     const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as ImageRequestBody;
 
-    // Mode: fetch & proxy a chosen CC0 URL cleanly as base64 (avoids CORS on 300 DPI cover canvas)
     if (body?.mode === 'search_cc0') {
       if (body.sourceImageDataUrl && /^https?:\/\//i.test(body.sourceImageDataUrl)) {
         const imgRes = await fetch(body.sourceImageDataUrl, {
@@ -171,7 +208,7 @@ export default async function handler(req: any, res: any) {
     const hfToken = body.userKeys?.hf?.trim() || process.env.HF_TOKEN?.trim() || '';
     const pollKey = body.userKeys?.pollinations?.trim() || process.env.POLLINATIONS_API_KEY?.trim() || '';
 
-    // 1. Gemini Native Image (0 visible watermarks + true AI image-to-image editing!)
+    // 1. Gemini Native Image (0 visible watermarks + true AI image editing!)
     if (geminiKey) {
       const gem = await generateWithGemini(geminiKey, fullPrompt, width, height, body.sourceImageDataUrl);
       if (gem) {
@@ -222,31 +259,45 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // 3. Pollinations FLUX (authenticated token = watermark-free; anonymous = free fallback)
+    // 3. Pollinations FLUX (only if authenticated OR try once with clean CC0 fallback if 402/429!)
     const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=${width}&height=${height}&seed=${seed}&nologo=true&private=true&model=flux`;
-    const headers: Record<string, string> = {
-      'User-Agent': 'Crayon-MYOOZ-Editorial/1.0',
-    };
-    if (pollKey) {
-      headers.Authorization = `Bearer ${pollKey}`;
+    const headers: Record<string, string> = { 'User-Agent': 'Crayon-MYOOZ-Editorial/1.0' };
+    if (pollKey) headers.Authorization = `Bearer ${pollKey}`;
+
+    try {
+      const pollRes = await fetch(pollUrl, { headers });
+      if (pollRes.ok) {
+        const buf = Buffer.from(await pollRes.arrayBuffer());
+        const ct = pollRes.headers.get('content-type') || 'image/jpeg';
+        res.status(200).json({
+          provider: pollKey ? 'pollinations-auth' : 'pollinations-free',
+          watermarkFree: Boolean(pollKey),
+          dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+          width,
+          height,
+          seed,
+        });
+        return;
+      }
+    } catch {
+      // Fallback to CC0
     }
 
-    const pollRes = await fetch(pollUrl, { headers });
-    if (!pollRes.ok) {
-      res.status(502).json({ error: `Image provider returned ${pollRes.status}` });
+    // 4. Watermark-free Openverse CC0 fallback so image requests NEVER break with 402/502!
+    const cc0 = await fetchCc0FallbackImage(body.prompt);
+    if (cc0) {
+      res.status(200).json({
+        provider: cc0.provider,
+        watermarkFree: true,
+        dataUrl: cc0.dataUrl,
+        width,
+        height,
+        seed,
+      });
       return;
     }
 
-    const buf = Buffer.from(await pollRes.arrayBuffer());
-    const ct = pollRes.headers.get('content-type') || 'image/jpeg';
-    res.status(200).json({
-      provider: pollKey ? 'pollinations-auth' : 'pollinations-free',
-      watermarkFree: Boolean(pollKey),
-      dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
-      width,
-      height,
-      seed,
-    });
+    res.status(502).json({ error: 'Los motores gratuitos de imagen están ocupados. Intenta de nuevo en unos segundos o añade tu clave Gemini en ⋯ → Motores IA.' });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Image generation failed' });
   }
