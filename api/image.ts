@@ -37,6 +37,8 @@ async function generateWithGemini(
   sourceImageDataUrl?: string
 ): Promise<{ dataUrl: string; provider: string } | null> {
   const models = [
+    'gemini-3.1-flash-image',
+    'gemini-3.1-flash-image-preview',
     'gemini-3.1-flash-lite-image',
     'gemini-nano-banana-2.1',
     'gemini-nano-banana-3',
