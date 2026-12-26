@@ -36,17 +36,16 @@ async function generateWithGemini(
   height: number,
   sourceImageDataUrl?: string
 ): Promise<{ dataUrl: string; provider: string } | null> {
-  const models = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
-  const isExpressKey = apiKey.startsWith('AQ.');
-  const bases = isExpressKey
-    ? [
-        'https://aiplatform.googleapis.com/v1/publishers/google/models',
-        'https://generativelanguage.googleapis.com/v1beta/models',
-      ]
-    : [
-        'https://generativelanguage.googleapis.com/v1beta/models',
-        'https://aiplatform.googleapis.com/v1/publishers/google/models',
-      ];
+  const models = [
+    'gemini-3.1-flash-lite-image',
+    'gemini-nano-banana-2.1',
+    'gemini-nano-banana-3',
+    'gemini-3-pro-image',
+  ];
+  const bases = [
+    'https://generativelanguage.googleapis.com/v1beta/models',
+    'https://aiplatform.googleapis.com/v1/publishers/google/models',
+  ];
 
   const aspectRatio = closestAspectRatio(width, height);
   const inline = sourceImageDataUrl ? parseDataUrl(sourceImageDataUrl) : null;
@@ -70,7 +69,7 @@ async function generateWithGemini(
           contents: [{ role: 'user', parts }],
           generationConfig: {
             responseModalities: ['IMAGE', 'TEXT'],
-            ...(model.includes('2.5') ? { imageConfig: { aspectRatio } } : {}),
+            imageConfig: { aspectRatio },
           },
         };
 

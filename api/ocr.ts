@@ -44,19 +44,13 @@ export default async function handler(req: any, res: any) {
       ? `Extract ALL readable printed or handwritten text from this image accurately in language "${lang}". If the image contains mostly a visual scene or artwork with little or no text, transcribe any visible text AND add a short descriptive note of the scene in "${lang}" so it can inspire a book chapter. Return ONLY clean plain text.`
       : `Transcribe ALL readable printed or handwritten text from this image verbatim in language "${lang}". Preserve paragraphs cleanly. Return ONLY the extracted text.`;
 
-    const isExpressKey = geminiKey.startsWith('AQ.');
-    const bases = isExpressKey
-      ? [
-          'https://aiplatform.googleapis.com/v1/publishers/google/models',
-          'https://generativelanguage.googleapis.com/v1beta/models',
-        ]
-      : [
-          'https://generativelanguage.googleapis.com/v1beta/models',
-          'https://aiplatform.googleapis.com/v1/publishers/google/models',
-        ];
+    const bases = [
+      'https://generativelanguage.googleapis.com/v1beta/models',
+      'https://aiplatform.googleapis.com/v1/publishers/google/models',
+    ];
 
     for (const base of bases) {
-      for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+      for (const model of ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-neon']) {
         try {
           const r = await fetch(`${base}/${model}:generateContent`, {
             method: 'POST',

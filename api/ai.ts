@@ -199,17 +199,11 @@ async function callGroq(apiKey: string, system: string, user: string, jsonMode?:
 
 // Supports BOTH standard AIza... (generativelanguage) AND AQ.... (Vertex AI Express Mode) keys!
 async function callGemini(apiKey: string, system: string, user: string, jsonMode?: boolean): Promise<string> {
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  const isExpressKey = apiKey.startsWith('AQ.');
-  const bases = isExpressKey
-    ? [
-        'https://aiplatform.googleapis.com/v1/publishers/google/models',
-        'https://generativelanguage.googleapis.com/v1beta/models',
-      ]
-    : [
-        'https://generativelanguage.googleapis.com/v1beta/models',
-        'https://aiplatform.googleapis.com/v1/publishers/google/models',
-      ];
+  const models = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-neon'];
+  const bases = [
+    'https://generativelanguage.googleapis.com/v1beta/models',
+    'https://aiplatform.googleapis.com/v1/publishers/google/models',
+  ];
 
   let lastErr = '';
   for (const base of bases) {
@@ -223,7 +217,7 @@ async function callGemini(apiKey: string, system: string, user: string, jsonMode
             'x-goog-api-key': apiKey,
           },
           body: JSON.stringify({
-            systemInstruction: { role: 'system', parts: [{ text: system }] },
+            systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: 'user', parts: [{ text: user }] }],
             generationConfig: {
               temperature: 0.72,
