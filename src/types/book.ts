@@ -15,10 +15,64 @@ export type LiteraryStyleId =
   | 'poetico'
   | 'practico';
 
+export type BookGenreId =
+  | 'novela'
+  | 'infantil'
+  | 'memorias'
+  | 'ensayo'
+  | 'guia'
+  | 'fantasia'
+  | 'poesia';
+
+export type BookAudienceId = 'infantil' | 'juvenil' | 'adultos' | 'profesional';
+
+export type BookAestheticId = 'clasico' | 'acuarela' | 'cinematografico' | 'minimalista';
+
+export type IllustrationLevelId = 'none' | 'balanced' | 'rich';
+
+export type SourceKind = 'text' | 'pdf' | 'doc' | 'image' | 'audio' | 'video';
+
+export interface BookSourceItem {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  sizeBytes: number;
+  extractedText: string;
+  wordCount: number;
+  provider?: string;
+  previewDataUrl?: string;
+  meta?: string;
+  createdAt: number;
+}
+
+export interface SourceAnalysis {
+  summary: string;
+  themes: string[];
+  charactersOrConcepts: string[];
+  suggestedTitle?: string;
+  suggestedSubtitle?: string;
+  suggestedGenre?: BookGenreId;
+  suggestedAudience?: BookAudienceId;
+  suggestedPages?: number;
+  toneDetected?: string;
+  analyzedAt: number;
+}
+
+export interface BookDesignBrief {
+  genre: BookGenreId;
+  audience: BookAudienceId;
+  targetPages: number;
+  aesthetic: BookAestheticId;
+  illustrationLevel: IllustrationLevelId;
+  artStyleId: string;
+  customNotes: string;
+}
+
 export interface BookChapter {
   id: string;
   title: string;
   subtitle?: string;
+  summary?: string;
   html: string;
   startOnRightPage?: boolean;
 }
@@ -31,6 +85,8 @@ export interface BookAsset {
   height: number;
   prompt?: string;
   style?: string;
+  provider?: string;
+  watermarkFree?: boolean;
   createdAt: number;
 }
 
@@ -68,6 +124,9 @@ export interface BookProject {
   dedication: string;
   synopsis: string;
   literaryStyle: LiteraryStyleId;
+  sources: BookSourceItem[];
+  sourceAnalysis?: SourceAnalysis | null;
+  brief: BookDesignBrief;
   chapters: BookChapter[];
   assets: BookAsset[];
   kdp: KdpSettings;
@@ -79,6 +138,7 @@ export interface UserAiKeys {
   groq: string;
   gemini: string;
   hf: string;
+  pollinations?: string;
 }
 
 export interface KdpTrimDefinition {

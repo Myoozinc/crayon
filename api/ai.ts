@@ -1,4 +1,7 @@
 type AiTask =
+  | 'analyze_sources'
+  | 'generate_book_blueprint'
+  | 'write_chapter_from_source'
   | 'transcript_to_book'
   | 'improve_style'
   | 'extend_scene'
@@ -11,11 +14,18 @@ type AiTask =
 interface AiRequestBody {
   task: AiTask;
   text: string;
+  originalSource?: string;
   instruction?: string;
   style?: string;
+  genre?: string;
+  audience?: string;
+  targetPages?: number;
+  chapterCount?: number;
+  aesthetic?: string;
   language?: string;
   bookTitle?: string;
   chapterTitle?: string;
+  chapterSummary?: string;
   userKeys?: {
     groq?: string;
     gemini?: string;
@@ -32,26 +42,73 @@ function buildPrompts(body: AiRequestBody): { system: string; user: string; json
   const langName = langMap[body.language || 'es'] || 'español';
   const styleDesc = body.style || 'literario cuidado, claro y envolvente';
 
+  if (body.task === 'analyze_sources') {
+    return {
+      jsonMode: true,
+      system: `Eres director editorial senior en Editorial MYOOZ InC. Analiza todo el material fuente capturado por el autor (textos, PDFs, documentos, OCR de imágenes, transcripciones de audio y video) y entrega un diagnóstico editorial claro en ${langName}.
+Responde EXCLUSIVAMENTE con JSON válido:
+{"summary":"Resumen editorial claro de 2 a 3 frases sobre de qué trata el material","themes":["tema 1","tema 2","tema 3"],"charactersOrConcepts":["personaje o concepto clave 1","elemento 2","elemento 3"],"suggestedTitle":"Título sugerido atractivo","suggestedSubtitle":"Subtítulo sugerido","suggestedGenre":"novela|infantil|memorias|ensayo|guia|fantasia|poesia","suggestedAudience":"infantil|juvenil|adultos|profesional","suggestedPages":80,"toneDetected":"Descripción breve del tono original del autor"}`,
+      user: `Material original capturado:\n${body.text.slice(0, 28000)}`,
+    };
+  }
+
+  if (body.task === 'generate_book_blueprint') {
+    const chCount = Math.min(12, Math.max(2, Number(body.chapterCount) || 4));
+    return {
+      jsonMode: true,
+      system: `Eres arquitecto editorial de Editorial MYOOZ InC. A partir del material original capturado por el autor y sus decisiones creativas, diseña el plan completo del libro en ${langName}.
+Responde EXCLUSIVAMENTE con JSON válido:
+{"title":"Título final pulido","subtitle":"Subtítulo evocador","synopsis":"Sinopsis de contraportada KDP de 85 a 125 palabras","dedication":"Dedicatoria breve y emotiva","coverPrompt":"Vivid concise English art direction prompt for the front book cover with ZERO text, ZERO letters, ZERO watermarks","chapters":[{"title":"Capítulo I · ...","subtitle":"Subtítulo breve","summary":"Qué hechos/escenas del material original cubre este capítulo","imagePrompt":"Concise English book illustration prompt for a key scene in this chapter, ZERO text, ZERO watermarks"}]}`,
+      user: `Configuración elegida por el autor:
+- Tipo de historia / género: ${body.genre || 'novela'}
+- Público objetivo: ${body.audience || 'adultos'}
+- Extensión objetivo: ~${body.targetPages || 80} páginas (diseña exactamente ${chCount} capítulos equilibrados)
+- Estética visual y narrativa: ${body.aesthetic || 'Editorial Clásico'} (${styleDesc})
+- Indicaciones personales del autor: ${body.instruction || 'Respeta fielmente la esencia del material capturado y dale estructura profesional de libro.'}
+
+Material original capturado:
+${body.text.slice(0, 28000)}`,
+    };
+  }
+
+  if (body.task === 'write_chapter_from_source') {
+    const targetWords = Math.min(1600, Math.max(320, Math.round(((Number(body.targetPages) || 60) * 230) / Math.max(2, Number(body.chapterCount) || 4) / 2.2)));
+    return {
+      system: `Eres escritor y editor literario senior de Editorial MYOOZ InC. Redacta un capítulo completo, cuidado y publicable en ${langName} basándote fielmente en el material original capturado por el autor.
+Reglas:
+- Responde EXCLUSIVAMENTE con HTML semántico limpio usando solo <p>, <h2>, <blockquote>, <em>, <strong> (sin <h1>, sin bloques markdown, sin comentarios fuera del texto).
+- Adapta vocabulario, ritmo y profundidad al género (${body.genre || 'novela'}) y público (${body.audience || 'adultos'}) con estilo ${styleDesc}.
+- Extensión orientativa: ~${targetWords} palabras bien desarrolladas con ritmo editorial natural.`,
+      user: `Libro: "${body.bookTitle || 'Sin título'}"
+Capítulo a redactar: "${body.chapterTitle || 'Capítulo'}"
+Enfoque del capítulo: ${body.chapterSummary || 'Desarrolla esta parte de la historia con riqueza narrativa.'}
+${body.instruction ? `Indicación especial del autor: ${body.instruction}\n` : ''}
+Material fuente original del autor:
+${(body.originalSource || body.text).slice(0, 22000)}`,
+    };
+  }
+
   if (body.task === 'transcript_to_book') {
     return {
       jsonMode: true,
-      system: `Eres un editor literario profesional de Editorial MYOOZ InC. Convierte transcripciones de audio en capítulos de libro publicables en ${langName}, preservando la voz, intención y hechos del autor mientras limpias muletillas, organizas la narrativa y aplicas un estilo ${styleDesc}.
-Responde EXCLUSIVAMENTE con JSON válido con esta forma exacta (sin markdown ni texto extra):
+      system: `Eres un editor literario profesional de Editorial MYOOZ InC. Convierte transcripciones o apuntes en capítulos de libro publicables en ${langName}, preservando la voz, intención y hechos del autor mientras organizas la narrativa con estilo ${styleDesc}.
+Responde EXCLUSIVAMENTE con JSON válido:
 {"title":"Título sugerido del libro","subtitle":"Subtítulo sugerido","synopsis":"Sinopsis de contraportada de 70 a 110 palabras","chapters":[{"title":"Título del capítulo","html":"<p>Párrafo 1...</p><p>Párrafo 2...</p>"}]}`,
       user: `Libro actual: "${body.bookTitle || 'Sin título'}"
 Estilo editorial deseado: ${styleDesc}
 Instrucción extra del autor: ${body.instruction || 'Divide en capítulos coherentes y redacta con ritmo editorial listo para Amazon KDP.'}
 
-Transcripción original:
-${body.text}`,
+Material original:
+${body.text.slice(0, 26000)}`,
     };
   }
 
   if (body.task === 'suggest_image_prompt') {
     return {
-      system: `You are an art director for book illustrations. Given a book chapter excerpt, write ONE vivid, concise English image generation prompt (max 55 words) suitable for a high-resolution book illustration with zero text/letters/watermarks inside the image. Return ONLY the prompt.`,
+      system: `You are an art director for book illustrations. Given a book chapter excerpt, write ONE vivid, concise English image generation prompt (max 55 words) suitable for a high-resolution book illustration with zero text, zero letters, and zero watermarks inside the image. Return ONLY the prompt.`,
       user: `Book: "${body.bookTitle || ''}"
 Chapter: "${body.chapterTitle || ''}"
+Audience: ${body.audience || 'general'}
 Art direction: ${styleDesc}
 Excerpt:
 ${body.text.slice(0, 2200)}`,
@@ -79,8 +136,7 @@ ${body.text.slice(0, 6000)}`,
     system: `Eres un editor literario senior de Editorial MYOOZ InC. Responde EXCLUSIVAMENTE con HTML semántico limpio usando solo etiquetas <p>, <h2>, <h3>, <blockquote>, <em>, <strong> (sin bloques de código markdown, sin saludos ni explicaciones). Idioma obligatorio: ${langName}.`,
     user: `Libro: "${body.bookTitle || ''}" · Capítulo: "${body.chapterTitle || ''}"
 Tarea: ${taskInstructions[body.task] || taskInstructions.improve_style}
-${body.instruction ? `Nota del autor: ${body.instruction}\n` : ''}
-Texto base:
+${body.instruction ? `Nota del autor: ${body.instruction}\n` : ''}${body.originalSource ? `Referencia del archivo original capturado:\n${body.originalSource.slice(0, 8000)}\n\n` : ''}Texto actual:
 ${body.text}`,
   };
 }

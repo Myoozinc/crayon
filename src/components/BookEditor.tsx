@@ -8,6 +8,7 @@ import {
   Bold,
   Expand,
   Feather,
+  FileSearch,
   Heading2,
   ImagePlus,
   Italic,
@@ -22,18 +23,18 @@ import {
 } from 'lucide-react';
 import type { BookAsset, BookChapter, BookProject, LiteraryStyleId, UserAiKeys } from '../types/book';
 import { ART_STYLES, LITERARY_STYLES, TYPOGRAPHY_PRESETS, stripHtmlToText } from '../lib/kdpSpecs';
+import { combineAllSourcesText } from '../lib/ingestFile';
 import { generateBookImage, runAiTask } from '../lib/aiClient';
-import { KdpBookPreview } from './KdpBookPreview';
 
 interface Props {
   project: BookProject;
   chapter: BookChapter;
   chapterIndex: number;
-  viewMode: 'edit' | 'book';
   userKeys: UserAiKeys;
   onUpdateChapter: (patch: Partial<BookChapter>) => void;
   onAddAsset: (asset: BookAsset) => void;
-  onGoToVoice: () => void;
+  onEditImage: (src: string, alt: string) => void;
+  onGoToCapture: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -41,11 +42,11 @@ export const BookEditor: React.FC<Props> = ({
   project,
   chapter,
   chapterIndex,
-  viewMode,
   userKeys,
   onUpdateChapter,
   onAddAsset,
-  onGoToVoice,
+  onEditImage,
+  onGoToCapture,
   onNotify,
 }) => {
   const [assistOpen, setAssistOpen] = useState(false);
@@ -54,6 +55,9 @@ export const BookEditor: React.FC<Props> = ({
   const [busyAction, setBusyAction] = useState('');
   const [lastBackupHtml, setLastBackupHtml] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
+  const editorWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const hasSources = project.sources.length > 0;
 
   const editor = useEditor({
     extensions: [
@@ -94,18 +98,39 @@ export const BookEditor: React.FC<Props> = ({
     };
   }, [assistOpen]);
 
+  // Clicking any inline image inside the chapter opens our Image Editor directly!
+  const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = e.target as HTMLElement;
+    if (el && el.tagName === 'IMG') {
+      const img = el as HTMLImageElement;
+      const src = img.getAttribute('src') || '';
+      const alt = img.getAttribute('alt') || chapter.title;
+      if (src) {
+        e.preventDefault();
+        onEditImage(src, alt);
+      }
+    }
+  };
+
   const handleAiEdit = async (
-    task: 'improve_style' | 'extend_scene' | 'rewrite_style' | 'regenerate' | 'custom',
+    task: 'improve_style' | 'extend_scene' | 'rewrite_style' | 'regenerate' | 'write_chapter_from_source' | 'custom',
     label: string
   ) => {
     if (!editor) return;
     const { from, to } = editor.state.selection;
-    const hasSelection = to > from;
+    const hasSelection = to > from && task !== 'write_chapter_from_source';
     const targetText = hasSelection
       ? editor.state.doc.textBetween(from, to, '\n')
       : stripHtmlToText(chapter.html);
 
-    if (!targetText.trim()) {
+    const originalSourceText = hasSources ? combineAllSourcesText(project.sources) : '';
+
+    if (task === 'write_chapter_from_source' && !originalSourceText.trim()) {
+      onNotify('Primero añade algún archivo, foto, audio o texto en el paso Capturar.');
+      return;
+    }
+
+    if (task !== 'write_chapter_from_source' && !targetText.trim()) {
       onNotify('Escribe primero unas líneas en este capítulo.');
       return;
     }
@@ -116,9 +141,15 @@ export const BookEditor: React.FC<Props> = ({
     try {
       const res = await runAiTask({
         task,
-        text: targetText,
+        text: task === 'write_chapter_from_source' ? originalSourceText : targetText,
+        originalSource: originalSourceText || undefined,
         style: LITERARY_STYLES[aiStyle]?.promptHint,
-        instruction: task === 'custom' ? customPrompt : undefined,
+        genre: project.brief.genre,
+        audience: project.brief.audience,
+        targetPages: project.brief.targetPages,
+        chapterCount: project.chapters.length,
+        chapterSummary: chapter.summary,
+        instruction: task === 'custom' || task === 'write_chapter_from_source' ? customPrompt || undefined : undefined,
         language: project.language,
         bookTitle: project.title,
         chapterTitle: chapter.title,
@@ -148,13 +179,15 @@ export const BookEditor: React.FC<Props> = ({
       onNotify('Escribe al menos un párrafo para ilustrar esta escena.');
       return;
     }
+    const artStyle = ART_STYLES.find((a) => a.id === project.brief.artStyleId) || ART_STYLES[0];
     setAssistOpen(false);
     setBusyAction('Ilustrando escena…');
     try {
       const promptRes = await runAiTask({
         task: 'suggest_image_prompt',
         text: plain,
-        style: ART_STYLES[0].prompt,
+        style: artStyle.prompt,
+        audience: project.brief.audience,
         language: project.language,
         bookTitle: project.title,
         chapterTitle: chapter.title,
@@ -166,7 +199,7 @@ export const BookEditor: React.FC<Props> = ({
         prompt,
         width: isSquare ? 1024 : 960,
         height: isSquare ? 1024 : 1200,
-        style: ART_STYLES[0].prompt,
+        style: artStyle.prompt,
         userKeys,
       });
 
@@ -177,12 +210,18 @@ export const BookEditor: React.FC<Props> = ({
         width: imgRes.width,
         height: imgRes.height,
         prompt,
-        style: ART_STYLES[0].label,
+        style: artStyle.label,
+        provider: imgRes.provider,
+        watermarkFree: imgRes.watermarkFree,
         createdAt: Date.now(),
       };
       onAddAsset(asset);
       editor.chain().focus().setImage({ src: asset.dataUrl, alt: chapter.title }).run();
-      onNotify('Ilustración añadida al capítulo.');
+      onNotify(
+        imgRes.watermarkFree
+          ? 'Ilustración añadida sin marca de agua. Haz clic sobre ella para editarla.'
+          : 'Ilustración añadida. Haz clic sobre la imagen para encuadrarla o cambiarla.'
+      );
     } catch (err: any) {
       onNotify(err?.message || 'No se pudo generar la ilustración.');
     } finally {
@@ -205,11 +244,13 @@ export const BookEditor: React.FC<Props> = ({
           dataUrl,
           width: img.naturalWidth,
           height: img.naturalHeight,
+          provider: 'archivo-propio',
+          watermarkFree: true,
           createdAt: Date.now(),
         };
         onAddAsset(asset);
         editor.chain().focus().setImage({ src: dataUrl, alt: file.name.replace(/\.[^.]+$/, '') }).run();
-        onNotify('Imagen insertada en el capítulo.');
+        onNotify('Imagen insertada. Haz clic sobre ella para editar o recortar.');
       };
       img.src = dataUrl;
     };
@@ -225,13 +266,8 @@ export const BookEditor: React.FC<Props> = ({
 
   const typoCss = TYPOGRAPHY_PRESETS[project.kdp.typography]?.fontFamilyCss || "'EB Garamond', Georgia, serif";
 
-  if (viewMode === 'book') {
-    return <KdpBookPreview project={project} activeChapterId={chapter.id} />;
-  }
-
   return (
     <>
-      {/* Pure Archival Cotton Page — Zero Stacked Toolbars Above */}
       <article className="cr-paper-sheet">
         <div className="cr-sheet-eyebrow-row">
           <span className="cr-sheet-eyebrow">Capítulo {String(chapterIndex + 1).padStart(2, '0')}</span>
@@ -241,7 +277,7 @@ export const BookEditor: React.FC<Props> = ({
               checked={Boolean(chapter.startOnRightPage)}
               onChange={(e) => onUpdateChapter({ startOnRightPage: e.target.checked })}
             />
-            <span>Iniciar en página derecha</span>
+            <span>Página derecha</span>
           </label>
         </div>
 
@@ -263,7 +299,12 @@ export const BookEditor: React.FC<Props> = ({
 
         <div className="cr-crayon-rule" aria-hidden="true" />
 
-        <div className="cr-editor-body" style={{ fontFamily: typoCss }}>
+        <div
+          ref={editorWrapRef}
+          className="cr-editor-body"
+          style={{ fontFamily: typoCss }}
+          onClick={handleEditorClick}
+        >
           <EditorContent editor={editor} />
         </div>
       </article>
@@ -309,6 +350,16 @@ export const BookEditor: React.FC<Props> = ({
             </div>
 
             <div className="cr-assist-actions">
+              {hasSources && (
+                <button
+                  type="button"
+                  className="cr-chip-action is-highlight"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => handleAiEdit('write_chapter_from_source', 'Regenerado desde fuente original')}
+                >
+                  <FileSearch size={13} /> Regenerar desde archivo original
+                </button>
+              )}
               <button
                 type="button"
                 className="cr-chip-action"
@@ -331,7 +382,7 @@ export const BookEditor: React.FC<Props> = ({
                 disabled={Boolean(busyAction)}
                 onClick={() => handleAiEdit('regenerate', 'Capítulo regenerado')}
               >
-                <RefreshCw size={13} /> Regenerar
+                <RefreshCw size={13} /> Nueva versión
               </button>
               <button
                 type="button"
@@ -454,8 +505,8 @@ export const BookEditor: React.FC<Props> = ({
           <button
             type="button"
             className="cr-dock-btn"
-            onClick={onGoToVoice}
-            title="Dictar o subir audio"
+            onClick={onGoToCapture}
+            title="Añadir más audio, archivos o imágenes"
           >
             <Mic size={15} />
           </button>

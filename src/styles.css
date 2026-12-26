@@ -1894,3 +1894,676 @@ select {
     font-size: 0.74rem;
   }
 }
+
+
+/* ==========================================================================
+   Opening Crayon Pencil Intro Animation (Tactile & Brief ~1.6s)
+   ========================================================================== */
+
+.cr-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: var(--desk);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: opacity 0.44s var(--ease), transform 0.44s var(--ease);
+}
+
+.cr-intro-overlay.is-fading {
+  opacity: 0;
+  transform: scale(1.015);
+  pointer-events: none;
+}
+
+.cr-intro-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cr-intro-mark-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cr-intro-pencil {
+  display: grid;
+  place-items: center;
+  animation: pencilGlide 1.15s var(--ease) both;
+}
+
+@keyframes pencilGlide {
+  0% {
+    opacity: 0;
+    transform: translate(-36px, 14px) rotate(-26deg) scale(0.84);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(8px, -4px) rotate(-6deg) scale(1.04);
+  }
+  70% {
+    transform: translate(0, 0) rotate(4deg) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+.cr-intro-wordmark {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: clamp(2.1rem, 5vw, 2.8rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  animation: wordReveal 0.85s var(--ease) 0.15s both;
+}
+
+@keyframes wordReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cr-intro-line {
+  width: 196px;
+  height: 14px;
+  overflow: visible;
+}
+
+.cr-intro-line path {
+  stroke: var(--crayon);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 230;
+  stroke-dashoffset: 230;
+  animation: introDraw 0.9s var(--ease) 0.28s forwards;
+}
+
+@keyframes introDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.cr-intro-sub {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--ink-3);
+  margin-top: 0.25rem;
+  animation: wordReveal 0.6s var(--ease) 0.52s both;
+}
+
+/* ==========================================================================
+   STEP 1 · UNIVERSAL CAPTURE DROPZONE & SOURCE TRAY
+   ========================================================================== */
+
+.cr-dropzone {
+  background: var(--sheet);
+  border: 1.5px dashed var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  padding: clamp(2rem, 5vw, 3.25rem) clamp(1.25rem, 4vw, 2.5rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: var(--shadow-sheet);
+  transition: border-color 0.22s ease, background 0.22s ease, transform 0.22s var(--ease);
+}
+
+.cr-dropzone.is-dragover {
+  border-color: var(--crayon);
+  background: var(--crayon-tint);
+  transform: scale(1.01);
+}
+
+.cr-dropzone.is-recording {
+  border-style: solid;
+  border-color: var(--crayon-border);
+}
+
+.cr-dropzone-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cr-dropzone-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--crayon);
+  display: grid;
+  place-items: center;
+  margin-bottom: 0.25rem;
+}
+
+.cr-dropzone-title {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.cr-dropzone-sub {
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  max-width: 460px;
+}
+
+.cr-dropzone-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.65rem;
+}
+
+.cr-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cr-source-item {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--desk);
+  overflow: hidden;
+}
+
+.cr-source-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.cr-source-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--sheet);
+  border: 1px solid var(--hairline);
+  color: var(--crayon);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.cr-source-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--hairline);
+  flex: none;
+}
+
+.cr-source-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cr-source-meta {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+}
+
+.cr-source-drawer {
+  padding: 0 0.75rem 0.75rem;
+  border-top: 1px solid var(--hairline);
+  padding-top: 0.65rem;
+}
+
+.cr-analysis-card {
+  border-color: var(--crayon-border);
+}
+
+.cr-analysis-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.cr-tag-quiet {
+  display: inline-flex;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: var(--desk);
+  border: 1px solid var(--hairline);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* ==========================================================================
+   STEP 2 · BOOK CONFIGURATOR (Clean Tactile Choices)
+   ========================================================================== */
+
+.cr-context-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
+.cr-choice-grid,
+.cr-page-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.cr-choice-pill {
+  height: 36px;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--desk);
+  color: var(--ink-2);
+  font-size: 0.81rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.18s var(--ease);
+}
+
+.cr-choice-pill:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.cr-choice-pill.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+  font-weight: 600;
+}
+
+.cr-audience-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+
+.cr-audience-card {
+  text-align: left;
+  padding: 0.8rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background: var(--desk);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  transition: all 0.18s var(--ease);
+}
+
+.cr-audience-card strong {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cr-audience-card span {
+  font-size: 0.73rem;
+  color: var(--ink-3);
+}
+
+.cr-audience-card:hover {
+  border-color: var(--ink);
+}
+
+.cr-audience-card.is-active {
+  border-color: var(--crayon);
+  background: var(--crayon-tint);
+}
+
+.cr-aesthetic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.75rem;
+}
+
+.cr-aesthetic-card {
+  text-align: left;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline-strong);
+  background: var(--desk);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s var(--ease), border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.cr-aesthetic-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ink);
+}
+
+.cr-aesthetic-card.is-active {
+  border-color: var(--crayon);
+  box-shadow: 0 0 0 1px var(--crayon);
+}
+
+.cr-aesthetic-preview {
+  height: 82px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cr-aesthetic-book-mini {
+  width: 34px;
+  height: 48px;
+  border-radius: 2px 5px 5px 2px;
+  display: flex;
+  overflow: hidden;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.22);
+}
+
+.cr-aesthetic-book-mini span {
+  width: 7px;
+  height: 100%;
+}
+
+.cr-aesthetic-aa {
+  font-size: 1.7rem;
+  color: #1c1917;
+  line-height: 1;
+}
+
+.cr-aesthetic-meta {
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cr-aesthetic-meta strong {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cr-aesthetic-meta span {
+  font-size: 0.71rem;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.cr-building-stage {
+  padding: 3.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.85rem;
+}
+
+.cr-progress-track {
+  width: min(380px, 100%);
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.cr-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--crayon);
+  transition: width 0.45s var(--ease);
+}
+
+/* ==========================================================================
+   STEP 3 · SPLIT-SCREEN LIVE STUDIO (Rail + Editor + Side-by-Side Preview)
+   ========================================================================== */
+
+.cr-studio-layout {
+  flex: 1;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: clamp(1rem, 2.2vw, 1.85rem);
+  padding: clamp(1rem, 2.2vw, 1.75rem) clamp(0.9rem, 2vw, 1.75rem) 2.5rem;
+  align-items: start;
+}
+
+.cr-studio-layout.is-rail-hidden {
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
+}
+
+.cr-studio-layout.is-preview-hidden {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+
+.cr-studio-layout.is-rail-hidden.is-preview-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cr-studio-layout.is-preview-expanded {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1040px;
+}
+
+.cr-preview-column {
+  position: sticky;
+  top: 76px;
+  min-width: 0;
+}
+
+.cr-preview-pane {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  overflow: hidden;
+}
+
+.cr-preview-pane.is-expanded {
+  padding: 1.5rem;
+}
+
+.cr-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cr-preview-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.cr-kdp-spread.is-single {
+  grid-template-columns: 1fr;
+  max-width: 390px;
+}
+
+.cr-preview-pager {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cr-mini-pill {
+  border: 1px solid var(--hairline);
+  background: var(--sheet);
+  color: var(--ink-2);
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cr-mini-pill:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.cr-mini-pill.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
+
+.cr-editor-body .ProseMirror img {
+  cursor: pointer;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s ease;
+}
+
+.cr-editor-body .ProseMirror img:hover {
+  transform: scale(1.012);
+  box-shadow: 0 14px 36px rgba(184, 84, 59, 0.2);
+  outline: 2px solid var(--crayon-border);
+}
+
+.cr-chip-action.is-highlight {
+  border-color: var(--crayon-border);
+  background: var(--crayon-tint);
+  color: var(--crayon);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Image Studio Modal & Wide Modals
+   ========================================================================== */
+
+.cr-modal-wide {
+  width: min(860px, 100%);
+}
+
+.cr-modal-xl {
+  width: min(1100px, 100%);
+}
+
+.cr-img-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.95fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .cr-img-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cr-img-canvas-stage {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+
+.cr-img-canvas {
+  max-width: 100%;
+  max-height: 410px;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.cr-cc0-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.cr-cc0-tile {
+  position: relative;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+  background: var(--desk);
+  aspect-ratio: 1;
+}
+
+.cr-cc0-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cr-cc0-tile span {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(20, 18, 16, 0.72);
+  color: #fff;
+}
+
+/* Tablet / Mobile Split-Screen Responsiveness */
+.cr-show-tablet-only {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .cr-studio-layout,
+  .cr-studio-layout.is-rail-hidden,
+  .cr-studio-layout.is-preview-hidden {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cr-preview-column {
+    position: static;
+  }
+
+  .cr-show-tablet-only {
+    display: inline-flex;
+  }
+
+  .cr-hide-tablet {
+    display: none !important;
+  }
+}
