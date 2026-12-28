@@ -6,6 +6,8 @@
   if (window.__dtSeal) return;
   var PUB = 'BFYtub4IFr0ejL+QWX5T2JEusHFl4K2WI58zhCSJbx+W0CMOCmyX5U4msmtG588N5RIV2KH+VoF/b0M3PjLt4uQ=';
   var TOPIC = /^https:\/\/ntfy\.sh\/myoozlabs_live_telemetry_v2_e829fa\/?(\?.*)?$/;
+  // Buzón propio de DATATA. Lo que la página dirige al canal de antes (TOPIC) sale cifrado hacia aquí
+  var DT_BOX = 'https://www.myoozinc.com/labs/reulive/api/dt';
   var S = (window.crypto && window.crypto.subtle) || null, pubP = null;
   function b64(buf) { var u = new Uint8Array(buf), s = ''; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
   function unb64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
@@ -46,8 +48,8 @@
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       if (TOPIC.test(url) && init && init.body != null && String(init.method || 'GET').toUpperCase() !== 'GET') {
         var n = {}; for (var k in init) n[k] = init[k];
-        if (hdr(init.headers, 'X-DT-Plain')) { n.headers = dropHdr(init.headers, 'X-DT-Plain'); return of.call(window, input, n); }  // aviso sin datos personales
-        return seal(init.body).then(function (b) { n.body = b; return of.call(window, input, n); });
+        if (hdr(init.headers, 'X-DT-Plain')) { n.headers = dropHdr(init.headers, 'X-DT-Plain'); return of.call(window, DT_BOX, n); }  // aviso sin datos personales
+        return seal(init.body).then(function (b) { n.body = b; return of.call(window, DT_BOX, n); });
       }
     } catch (e) {}
     return of.apply(window, arguments);
@@ -55,7 +57,7 @@
   var nav = window.navigator, ob = nav && nav.sendBeacon && nav.sendBeacon.bind(nav);
   if (ob) nav.sendBeacon = function (url, data) {
     if (TOPIC.test(String(url))) {
-      seal(typeof data === 'string' ? data : '').then(function (b) { try { of && of.call(window, url, { method: 'POST', body: b, keepalive: true }); } catch (e) {} }).catch(function () {});
+      seal(typeof data === 'string' ? data : '').then(function (b) { try { of && of.call(window, DT_BOX, { method: 'POST', body: b, keepalive: true }); } catch (e) {} }).catch(function () {});
       return true;
     }
     return ob(url, data);
